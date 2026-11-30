@@ -189,7 +189,7 @@ export default function Companies() {
                     <ViewButton onClick={() => setDetail(row)} />
                     {Number(row.status) === 1 ? (
                       <button className="btn btn-ghost" type="button" onClick={() => openDesk(row)}>
-                        Open desk
+                        Use company
                       </button>
                     ) : null}
                     {Number(row.status) === 1 ? (
@@ -240,7 +240,7 @@ export default function Companies() {
                   setDetail(null);
                 }}
               >
-                Open desk
+                Use company
               </button>
             </div>
           ) : null}

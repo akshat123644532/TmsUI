@@ -3183,3 +3183,21 @@ td .pill {
 .crew-top-note .muted {
   font-size: 0.8rem;
 }
+
+.tenant-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin: 0 0 12px;
+}
+
+.tenant-banner .muted {
+  margin: 0;
+}
+
+.tenant-banner a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

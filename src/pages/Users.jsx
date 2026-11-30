@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, DEMO_TOKEN, fetchAll, getToken } from "../api";
 import { useAuth } from "../auth";
 import {
@@ -20,10 +21,10 @@ import { ModuleAccessEditor } from "../components/ModuleAccess";
 import { endpoints } from "../api/endpoints";
 import {
   blankIssues,
-  formatDate,
   hasIssues,
   includesQuery,
   isAdminRole,
+  isSuperAdminRole,
   roleLabel,
   usePaged,
   useResource,
@@ -40,11 +41,13 @@ function readLocalRows() {
   }
 }
 
-function readLocalUsers(current) {
+function readLocalUsers(current, companyId) {
   const rows = readLocalRows();
   const overlay = rows.find((row) => row.email === current.email);
   const head = overlay ? { ...current, ...overlay, id: current.id } : current;
-  return [head, ...rows.filter((row) => row.email !== current.email && String(row.id) !== String(current.id))];
+  const merged = [head, ...rows.filter((row) => row.email !== current.email && String(row.id) !== String(current.id))];
+  if (!companyId) return [];
+  return merged.filter((row) => String(row.company_id) === String(companyId));
 }
 
 function writeLocalUser(user) {
@@ -83,14 +86,17 @@ function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
     if (form.password && (form.password.length < 8 || !/[A-Za-z]/.test(form.password) || !/[0-9]/.test(form.password))) {
       nextIssues.password = "Use 8+ characters with a letter and a number";
     }
+    if (!editing && !activeCompanyId) {
+      setError("Select a company first before creating users.");
+      return;
+    }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
     setBusy(true);
     setError("");
 
-    // Backend creates COMPANY_USER only, in the creator's company.
-    // PATCH accepts name / mobile / email / password; status has its own endpoint.
+    // Backend creates COMPANY_USER only, in the active session company.
     const payload = {
       name: form.name.trim(),
       mobile: form.mobile.trim(),
@@ -134,7 +140,15 @@ function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
         method: "POST",
         body: { ...payload, user_type: "COMPANY_USER" },
       });
-      onSaved(data.user || { id: data.id, ...payload, user_type: "COMPANY_USER" }, false);
+      onSaved(
+        data.user || {
+          id: data.id,
+          ...payload,
+          user_type: "COMPANY_USER",
+          company_id: activeCompanyId,
+        },
+        false
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -145,6 +159,9 @@ function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
   return (
     <form onSubmit={submit} className="form-grid" noValidate>
       <FormLegend />
+      <p className="form-hint span-2">
+        Creates a Company User in the active company{activeCompanyId ? ` (#${activeCompanyId})` : ""}. Module access is assigned after save.
+      </p>
       <Field label="Name" required error={issues.name}>
         <input value={form.name} onChange={set("name")} />
       </Field>
@@ -186,15 +203,19 @@ export default function Users() {
   const [editing, setEditing] = useState(undefined);
   const [accessUser, setAccessUser] = useState(null);
   const isAdmin = isAdminRole(user?.user_type);
+  const superAdmin = isSuperAdminRole(user?.user_type);
   const demo = getToken() === DEMO_TOKEN;
+  const activeCompanyId = company?.id || (!superAdmin ? user?.company_id : null) || null;
+  const needsCompany = superAdmin && !activeCompanyId;
+
   const { data, loading, error, reload } = useResource(async () => {
+    if (needsCompany) {
+      return { rows: [], total: 0 };
+    }
+
     if (demo) {
-      const rows = readLocalUsers(user);
-      return {
-        rows,
-        companies: [],
-        total: rows.length,
-      };
+      const rows = readLocalUsers(user, activeCompanyId);
+      return { rows, total: rows.length };
     }
 
     let users = { rows: [], total: 0 };
@@ -206,26 +227,32 @@ export default function Users() {
       loadError = err.message || "Could not load users";
     }
 
-    let companies = [];
-    try {
-      const companyData = await api(endpoints.companies);
-      companies = companyData.companies || [];
-    } catch {
-      companies = [];
-    }
+    // Tenant scope only — never mix other companies on this screen.
+    let rows = (users.rows || []).filter((row) => {
+      if (!activeCompanyId) return false;
+      return String(row.company_id) === String(activeCompanyId);
+    });
 
-    const rows = [...(users.rows || [])];
-    if (user?.id != null && !rows.some((row) => String(row.id) === String(user.id) || row.email === user.email)) {
-      rows.unshift({
-        id: user.id,
-        company_id: user.company_id,
-        user_type: user.user_type || "COMPANY_ADMIN",
-        name: user.name,
-        mobile: user.mobile,
-        email: user.email,
-        status: user.status ?? 1,
-        last_login_at: user.last_login_at || null,
-      });
+    // Include signed-in company admin in their own tenant list when missing from API page.
+    if (
+      activeCompanyId &&
+      user?.id != null &&
+      String(user.company_id) === String(activeCompanyId) &&
+      !rows.some((row) => String(row.id) === String(user.id) || row.email === user.email)
+    ) {
+      rows = [
+        {
+          id: user.id,
+          company_id: user.company_id,
+          user_type: user.user_type || "COMPANY_ADMIN",
+          name: user.name,
+          mobile: user.mobile,
+          email: user.email,
+          status: user.status ?? 1,
+          last_login_at: user.last_login_at || null,
+        },
+        ...rows,
+      ];
     }
 
     if (!rows.length && loadError) {
@@ -234,21 +261,26 @@ export default function Users() {
 
     return {
       rows,
-      companies,
-      total: Math.max(users.total || 0, rows.length),
+      total: rows.length,
       warning: loadError,
     };
-  }, [demo, user?.id, user?.email, user?.name, user?.mobile, user?.user_type, user?.company_id]);
+  }, [
+    demo,
+    needsCompany,
+    activeCompanyId,
+    user?.id,
+    user?.email,
+    user?.name,
+    user?.mobile,
+    user?.user_type,
+    user?.company_id,
+  ]);
 
   const filtered = useMemo(
     () => (data?.rows || []).filter((row) => includesQuery(row, query, ["name", "email", "mobile", "user_type"])),
     [data, query]
   );
   const pager = usePaged(filtered);
-  const companyNames = useMemo(
-    () => new Map((data?.companies || []).map((row) => [String(row.id), row.name])),
-    [data]
-  );
 
   const closeForm = () => setEditing(undefined);
 
@@ -268,8 +300,6 @@ export default function Users() {
     toast(wasEdit ? "User updated" : "User added");
     reload();
 
-    // Module access is a direct checklist (no roles). Offer it right after save.
-    // Company admins always have full access, so skip them and the offline demo.
     if (!demo && row?.id && String(row.user_type || "COMPANY_USER") === "COMPANY_USER") {
       setAccessUser(row);
     }
@@ -306,29 +336,75 @@ export default function Users() {
 
   return (
     <section>
-      <PageHeader title="Users" subtitle="Create Company Users, then assign module access (View / Create-Edit / Approve-Other). No roles.">
-        <button className="btn btn-primary" type="button" onClick={() => setEditing(null)}>
-          Add User
-        </button>
+      <PageHeader
+        title="Users"
+        subtitle="Only users of the active company. Create COMPANY_USER and assign module access here (no Roles UI)."
+      >
+        {needsCompany ? null : (
+          <button className="btn btn-primary" type="button" onClick={() => setEditing(null)}>
+            Add User
+          </button>
+        )}
       </PageHeader>
-      <Banner>{error || data?.warning}</Banner>
+
+      {superAdmin && activeCompanyId ? (
+        <div className="tenant-banner">
+          <span className="pill mute">Company #{activeCompanyId}</span>
+          <p className="muted">
+            Switch company from <Link to="/companies">Companies</Link> if you need another tenant.
+          </p>
+        </div>
+      ) : null}
+
+      {needsCompany ? (
+        <Banner>
+          Select a company first (Companies → Use company). Users / tenant screens pe jaane se pehle Companies se Use company.
+        </Banner>
+      ) : (
+        <Banner>{error || data?.warning}</Banner>
+      )}
+
       <article className="card table-card">
         <div className="card-head">
-          <h2>users {data ? <span className="count">{data.total}</span> : null}</h2>
-          <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
+          <h2>
+            Company users
+            {activeCompanyId ? <span className="count">#{activeCompanyId}</span> : null}
+            {!needsCompany && data ? <span className="count">{data.total}</span> : null}
+          </h2>
+          {needsCompany ? null : (
+            <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
+          )}
         </div>
-        {loading ? <p className="muted pad">Loading users...</p> : (
+
+        {needsCompany ? (
+          <p className="muted pad">No users in this company yet.</p>
+        ) : loading ? (
+          <p className="muted pad">Loading users...</p>
+        ) : (
           <DataTable
             rows={pager.rows}
-            empty={query ? "No users match this search." : "No users yet."}
-            emptyAction={query ? null : { label: "Add User", onClick: () => setEditing(null) }}
+            empty={query ? "No users match this search." : "No users in this company yet."}
+            emptyAction={query || needsCompany ? null : { label: "Add User", onClick: () => setEditing(null) }}
             columns={[
               { key: "name", label: "Name", render: (row) => row.name },
-              { key: "email", label: "Email", render: (row) => row.email || "—" },
               { key: "mobile", label: "Mobile", render: (row) => row.mobile || "—" },
+              { key: "email", label: "Email", render: (row) => row.email || "—" },
               { key: "type", label: "Type", render: (row) => roleLabel(row.user_type) },
-              { key: "company", label: "Company", render: (row) => companyNames.get(String(row.company_id)) || row.company_id || "—" },
-              { key: "login", label: "Last login", render: (row) => formatDate(row.last_login_at) },
+              {
+                key: "access",
+                label: "Assign access",
+                render: (row) => {
+                  const self = String(row.id) === String(user?.id) || row.email === user?.email;
+                  if (demo || self || String(row.user_type) !== "COMPANY_USER") {
+                    return <span className="muted">—</span>;
+                  }
+                  return (
+                    <button className="btn btn-ghost table-action" type="button" onClick={() => setAccessUser(row)}>
+                      Assign access
+                    </button>
+                  );
+                },
+              },
               { key: "status", label: "Status", render: (row) => <StatusPill value={row.status} active /> },
               {
                 key: "actions",
@@ -340,11 +416,6 @@ export default function Users() {
                       <button className="btn btn-ghost table-action" type="button" onClick={() => setEditing(row)}>
                         Edit
                       </button>
-                      {!demo && !self && String(row.user_type) === "COMPANY_USER" ? (
-                        <button className="btn btn-ghost table-action" type="button" onClick={() => setAccessUser(row)}>
-                          Access
-                        </button>
-                      ) : null}
                       <DeleteButton
                         disabled={self || Number(row.status) === 0}
                         confirmMessage={`Deactivate ${row.name || "this user"}? They will no longer be able to sign in.`}
@@ -357,19 +428,23 @@ export default function Users() {
             ]}
           />
         )}
-        <Pager page={pager.page} totalPages={pager.totalPages} rangeLabel={pager.rangeLabel} onPage={pager.setPage} />
+        {needsCompany ? null : (
+          <Pager page={pager.page} totalPages={pager.totalPages} rangeLabel={pager.rangeLabel} onPage={pager.setPage} />
+        )}
       </article>
-      {editing !== undefined ? (
+
+      {editing !== undefined && !needsCompany ? (
         <Modal title={editing ? "Edit user" : "Add User"} onClose={closeForm}>
           <UserForm
             actor={user}
-            activeCompanyId={company?.id}
+            activeCompanyId={activeCompanyId}
             initial={editing}
             onClose={closeForm}
             onSaved={saved}
           />
         </Modal>
       ) : null}
+
       {accessUser ? (
         <Modal title={`Module access — ${accessUser.name || "User"}`} onClose={() => setAccessUser(null)} wide>
           <ModuleAccessEditor
