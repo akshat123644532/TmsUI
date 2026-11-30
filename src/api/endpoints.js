@@ -54,6 +54,7 @@ export const endpoints = {
   biltyPrepareForm: "/api/bilties/prepare-form",
   trips: "/api/trips",
   trip: (id) => `/api/trips/${id}`,
+  tripStatus: (id) => `/api/trips/${id}/status`,
 
   tripDocuments: "/api/trip-documents",
   tripDocument: (id) => `/api/trip-documents/${id}`,

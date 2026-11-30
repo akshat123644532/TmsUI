@@ -16,6 +16,7 @@ import {
   Pager,
   SearchField,
   Select,
+  StatusNext,
   StatusPill,
   Tabs,
   ViewButton,
@@ -25,8 +26,8 @@ import {
   formatDate,
   hasIssues,
   includesQuery,
+  NEXT_STATUS,
   statusList,
-  TRIP_STATUSES,
   usePaged,
   useResource,
   useSearchFocus,
@@ -34,7 +35,6 @@ import {
 import Outlook from "./Outlook";
 import { useToast } from "../toast";
 
-const STATUSES = TRIP_STATUSES;
 const TRIP_DOC_TYPES = ["LR_COPY", "POD", "CHALLAN", "INVOICE", "PERMIT", "OTHER"];
 
 function linkedBiltyIds(trip) {
@@ -185,7 +185,6 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
     destination: initial?.destination || "",
     start_date: initial?.start_date ? String(initial.start_date).slice(0, 16) : "",
     end_date: initial?.end_date ? String(initial.end_date).slice(0, 16) : "",
-    status: initial?.status || "DRAFT",
   });
 
   const set = (key) => (event) => {
@@ -194,11 +193,7 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
   };
 
   const setBilties = (ids) => {
-    setForm((current) => ({
-      ...current,
-      bilty_ids: ids,
-      status: ids.length && current.status === "DRAFT" ? "BILTY_LINKED" : current.status,
-    }));
+    setForm((current) => ({ ...current, bilty_ids: ids }));
   };
 
   const submit = async (event) => {
@@ -224,17 +219,18 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       source: form.source.trim(),
       destination: form.destination.trim(),
       start_date: form.start_date || null,
-      end_date: form.end_date || null,
-      status: bilty_ids.length && form.status === "DRAFT" ? "BILTY_LINKED" : form.status,
+      end_date: editing ? (form.end_date || null) : null,
     };
 
     try {
       if (editing) {
         await api(endpoints.trip(initial.id), { method: "PUT", body });
+        onCreated("Trip updated");
       } else {
         await api(endpoints.trips, { method: "POST", body });
+        const autoStatus = bilty_ids.length ? "BILTY_LINKED" : "DRAFT";
+        onCreated(`Trip created · status ${autoStatus} (auto)`);
       }
-      onCreated(editing ? "Trip updated" : "Trip created");
     } catch (err) {
       setError(err.message);
     } finally {
@@ -245,6 +241,9 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
   return (
     <form onSubmit={submit} className="form-grid" noValidate>
       <FormLegend />
+      {!editing ? (
+        <p className="field-hint span-2">Status is set by the server. No status picker on create.</p>
+      ) : null}
       <Field label="Vehicle" required error={issues.vehicle_id}>
         <Select value={form.vehicle_id} onChange={set("vehicle_id")}>
           <option value="">Select vehicle</option>
@@ -279,21 +278,11 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       </Field>
       <div className="span-2 bilty-picker-field">
         <div className="bilty-picker-label">
-          <span>Bilties</span>
-          <small>Part load — tap rows to link</small>
+          <span>Bilty</span>
+          <small>Optional — part load, tap rows to link</small>
         </div>
         <BiltyMultiSelect options={options.bilties} value={form.bilty_ids} onChange={setBilties} />
-        {form.bilty_ids.length ? (
-          <p className="field-hint">Linked → status hint <strong>BILTY_LINKED</strong></p>
-        ) : null}
       </div>
-      <Field label="Status" hint="Default DRAFT · becomes BILTY_LINKED when bilties linked">
-        <Select value={form.status} onChange={set("status")}>
-          {STATUSES.map((status) => (
-            <option key={status} value={status}>{status.replaceAll("_", " ")}</option>
-          ))}
-        </Select>
-      </Field>
       <Field label="Source" required error={issues.source}>
         <input value={form.source} onChange={set("source")} placeholder="Mumbai" />
       </Field>
@@ -303,9 +292,11 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       <Field label="Start date">
         <input type="datetime-local" value={form.start_date} onChange={set("start_date")} />
       </Field>
-      <Field label="End date">
-        <input type="datetime-local" value={form.end_date} onChange={set("end_date")} />
-      </Field>
+      {editing ? (
+        <Field label="End date">
+          <input type="datetime-local" value={form.end_date} onChange={set("end_date")} />
+        </Field>
+      ) : null}
       {error ? <p className="form-error span-2">{error}</p> : null}
       <FormActions onCancel={onClose} busy={busy} submitLabel={editing ? "Save trip" : "Create trip"} />
     </form>
@@ -538,6 +529,7 @@ export default function RoutesPage() {
   const [open, setOpen] = useState(false);
   const [editRow, setEditRow] = useState(null);
   const [status, setStatus] = useState("");
+  const [actionError, setActionError] = useState("");
   const [detail, setDetail] = useState(null);
   const { data, loading, error, reload } = useResource(async () => {
     const [trips, vehicles, drivers, helpers, clients, bilties] = await Promise.all([
@@ -595,16 +587,30 @@ export default function RoutesPage() {
     if (params.get("tab")) setTab(params.get("tab"));
   }, [params]);
 
+  const advanceStatus = async (trip, nextStatus) => {
+    setActionError("");
+    try {
+      await api(endpoints.tripStatus(trip.id), { method: "PATCH", body: { status: nextStatus } });
+      toast(`Trip → ${nextStatus}`);
+      reload();
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
   return (
     <section>
-      <PageHeader title="Trips" subtitle="Multi-bilty part load, trip documents, vehicle and crew.">
+      <PageHeader
+        title="Trips"
+        subtitle="Create starts as DRAFT (or BILTY_LINKED if bilty linked). Advance status only via next allowed steps — not on create."
+      >
         {tab === "trips" ? (
           <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
             New Trip
           </button>
         ) : null}
       </PageHeader>
-      <Banner>{error}</Banner>
+      <Banner>{error || actionError}</Banner>
       <Tabs
         value={tab}
         onChange={setTab}
@@ -627,15 +633,21 @@ export default function RoutesPage() {
             empty={query ? "No trips match this search." : "No trips yet."}
             emptyAction={query ? null : { label: "New Trip", onClick: () => setOpen(true) }}
             columns={[
-              { key: "route", label: "Source → Destination", render: (row) => `${row.source} → ${row.destination}` },
-              { key: "vehicle", label: "Vehicle", render: (row) => row.vehicle_name },
-              { key: "driver", label: "Driver", render: (row) => row.driver_name },
-              { key: "helper", label: "Helper", render: (row) => row.helper_name },
-              { key: "client", label: "Client", render: (row) => row.client_name },
-              { key: "bilty", label: "Bilties", render: (row) => row.bilty_number },
+              { key: "id", label: "ID", render: (row) => row.id },
+              { key: "route", label: "Route", render: (row) => `${row.source} → ${row.destination}` },
               { key: "status", label: "Status", render: (row) => <StatusPill value={row.status} /> },
-              { key: "start", label: "Start", render: (row) => formatDate(row.start_date) },
-              { key: "end", label: "End", render: (row) => formatDate(row.end_date) },
+              {
+                key: "next",
+                label: "Next step",
+                render: (row) => (
+                  <StatusNext
+                    value={row.status}
+                    next={NEXT_STATUS.trip[row.status] || []}
+                    placeholder="Advance…"
+                    onChange={(next) => advanceStatus(row, next)}
+                  />
+                ),
+              },
               { key: "actions", label: "", render: (row) => <ViewButton onClick={() => setDetail(row)} /> },
             ]}
           />

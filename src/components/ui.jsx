@@ -125,13 +125,35 @@ export function ExpiryBadge({ expiryDate }) {
   );
 }
 
-export function StatusNext({ value, next = [], onChange }) {
+export function StatusNext({ value, next = [], onChange, placeholder }) {
   const tone = statusTone(value);
   const label = String(value || "—").replaceAll("_", " ");
   const options = next.filter((status) => status !== value);
 
   if (!options.length) {
-    return <StatusPill value={value} />;
+    return placeholder ? <span className="muted">—</span> : <StatusPill value={value} />;
+  }
+
+  if (placeholder) {
+    return (
+      <label className={`status-next tone-${tone}`}>
+        <span className="status-next-dot" aria-hidden="true" />
+        <select
+          value=""
+          aria-label={placeholder}
+          onChange={(event) => {
+            const nextStatus = event.target.value;
+            if (nextStatus) onChange(nextStatus);
+          }}
+        >
+          <option value="">{placeholder}</option>
+          {options.map((status) => (
+            <option key={status} value={status}>{status.replaceAll("_", " ")}</option>
+          ))}
+        </select>
+        <span className="status-next-caret" aria-hidden="true" />
+      </label>
+    );
   }
 
   return (
