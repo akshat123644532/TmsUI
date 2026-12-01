@@ -2192,6 +2192,35 @@ td .pill {
   justify-content: flex-end;
 }
 
+.staff-detail-head {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+@media (min-width: 720px) {
+  .staff-detail-head {
+    grid-template-columns: 1fr auto;
+  }
+}
+
+.staff-detail-status {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-2, rgba(255, 255, 255, 0.02));
+}
+
+.staff-detail-status .muted {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 .bilty-print-toolbar {
   display: flex;
   justify-content: space-between;

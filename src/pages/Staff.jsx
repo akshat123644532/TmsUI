@@ -16,6 +16,7 @@ import {
   RowActions,
   SearchField,
   Select,
+  StatusNext,
   StatusPill,
   Tabs,
   ViewButton,
@@ -250,7 +251,7 @@ export default function Staff() {
 
   return (
     <section>
-      <PageHeader title="Drivers & Helpers" subtitle="People assigned to vehicles and trips. Change Active / Inactive from the status column.">
+      <PageHeader title="Drivers & Helpers" subtitle="People assigned to vehicles and trips.">
         <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
           {tab === "drivers" ? "New Driver" : "New Helper"}
         </button>
@@ -279,23 +280,24 @@ export default function Staff() {
             empty={query ? `No ${tab} match this search.` : `No ${tab} yet.`}
             emptyAction={query ? null : { label: tab === "drivers" ? "New Driver" : "New Helper", onClick: () => setOpen(true) }}
             columns={[
-              { key: "name", label: "Name", render: (row) => row.name },
+              { key: "name", label: "Name", render: (row) => <strong>{row.name}</strong> },
               { key: "mobile", label: "Mobile", render: (row) => row.mobile || "—" },
               { key: "email", label: "Email", render: (row) => row.email || "—" },
               { key: "address", label: "Address", render: (row) => row.address || "—" },
               {
                 key: "status",
                 label: "Status",
-                render: (row) => (
-                  <Select
-                    value={String(Number(row.status) === 1 ? 1 : 0)}
-                    aria-label={`Status for ${row.name || "person"}`}
-                    onChange={(event) => setPersonStatus(row, event.target.value)}
-                  >
-                    <option value="1">Active</option>
-                    <option value="0">Inactive</option>
-                  </Select>
-                ),
+                render: (row) => {
+                  const active = Number(row.status) === 1;
+                  const value = active ? "ACTIVE" : "INACTIVE";
+                  return (
+                    <StatusNext
+                      value={value}
+                      next={active ? ["INACTIVE"] : ["ACTIVE"]}
+                      onChange={(next) => setPersonStatus(row, next === "ACTIVE" ? 1 : 0)}
+                    />
+                  );
+                },
               },
               {
                 key: "actions",
@@ -303,20 +305,13 @@ export default function Staff() {
                 render: (row) => (
                   <RowActions>
                     <ViewButton onClick={() => setDetail(row)} />
-                    {Number(row.status) === 0 ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost table-action"
-                        onClick={() => setPersonStatus(row, 1)}
-                      >
-                        Activate
-                      </button>
-                    ) : (
+                    {Number(row.status) === 1 ? (
                       <DeleteButton
+                        label="Deactivate"
                         confirmMessage={`Deactivate ${row.name || (tab === "drivers" ? "this driver" : "this helper")}?`}
                         onClick={() => removePerson(row)}
                       />
-                    )}
+                    ) : null}
                   </RowActions>
                 ),
               },
@@ -327,27 +322,27 @@ export default function Staff() {
       </article>
       {detail ? (
         <Modal title={detail.name} onClose={() => setDetail(null)} wide>
-          <DetailList rows={[
-            ["Mobile", detail.mobile],
-            ["Email", detail.email],
-            ["Address", detail.address],
-            ["Status", Number(detail.status) === 1 ? "Active" : "Inactive"],
-          ]} />
-          <div className="form-grid" style={{ marginTop: 12 }}>
-            <Field label="Change status">
-              <Select
-                value={String(Number(detail.status) === 1 ? 1 : 0)}
-                onChange={(event) => setPersonStatus(detail, event.target.value)}
-              >
-                <option value="1">Active</option>
-                <option value="0">Inactive</option>
-              </Select>
-            </Field>
+          <div className="stack">
+            <div className="staff-detail-head">
+              <DetailList rows={[
+                ["Mobile", detail.mobile],
+                ["Email", detail.email || "—"],
+                ["Address", detail.address || "—"],
+              ]} />
+              <div className="staff-detail-status">
+                <span className="muted">Status</span>
+                <StatusNext
+                  value={Number(detail.status) === 1 ? "ACTIVE" : "INACTIVE"}
+                  next={Number(detail.status) === 1 ? ["INACTIVE"] : ["ACTIVE"]}
+                  onChange={(next) => setPersonStatus(detail, next === "ACTIVE" ? 1 : 0)}
+                />
+              </div>
+            </div>
+            <StaffAssignmentHistory
+              kind={tab === "drivers" ? "driver" : "helper"}
+              personId={detail.id}
+            />
           </div>
-          <StaffAssignmentHistory
-            kind={tab === "drivers" ? "driver" : "helper"}
-            personId={detail.id}
-          />
         </Modal>
       ) : null}
       {open ? (
