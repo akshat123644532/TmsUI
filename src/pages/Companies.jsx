@@ -105,6 +105,7 @@ export default function Companies() {
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [confirm, setConfirm] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [actionError, setActionError] = useState("");
   const { data, loading, error, reload } = useResource(async () => {
@@ -128,15 +129,15 @@ export default function Companies() {
     );
   }
 
-  const activate = async (row) => {
+  const runActivate = async (row) => {
     if (busyId) return;
-    if (!window.confirm(`Reactivate this company?\n\n${row.name || `Company #${row.id}`}`)) return;
     setBusyId(row.id);
     setActionError("");
     try {
       await updateCompany(row.id, { name: row.name, status: 1 });
       toast(`Company #${row.id} activated`);
       if (detail?.id === row.id) setDetail({ ...row, status: 1 });
+      setConfirm(null);
       reload();
     } catch (err) {
       setActionError(err.message || "Could not activate company");
@@ -146,9 +147,8 @@ export default function Companies() {
     }
   };
 
-  const deactivate = async (row) => {
+  const runDeactivate = async (row) => {
     if (busyId) return;
-    if (!window.confirm(`Deactivate company #${row.id}? Users cannot select it until reactivated.`)) return;
     setBusyId(row.id);
     setActionError("");
     try {
@@ -161,6 +161,7 @@ export default function Companies() {
         toast(`Company #${row.id} deactivated`);
       }
       if (detail?.id === row.id) setDetail({ ...row, status: 0 });
+      setConfirm(null);
       reload();
     } catch (err) {
       setActionError(err.message || "Could not deactivate company");
@@ -169,6 +170,9 @@ export default function Companies() {
       setBusyId(null);
     }
   };
+
+  const askActivate = (row) => setConfirm({ kind: "activate", row });
+  const askDeactivate = (row) => setConfirm({ kind: "deactivate", row });
 
   const openDesk = async (row) => {
     if (busyId) return;
@@ -204,7 +208,7 @@ export default function Companies() {
             className="btn btn-primary table-action"
             type="button"
             disabled={otherBusy || rowBusy}
-            onClick={() => activate(row)}
+            onClick={() => askActivate(row)}
           >
             {rowBusy ? "Activating…" : "Activate"}
           </button>
@@ -233,7 +237,7 @@ export default function Companies() {
           className="btn btn-ghost table-action table-action-danger"
           type="button"
           disabled={otherBusy || rowBusy}
-          onClick={() => deactivate(row)}
+          onClick={() => askDeactivate(row)}
         >
           {rowBusy ? "Deactivating…" : "Deactivate"}
         </button>
@@ -327,7 +331,7 @@ export default function Companies() {
                   className="btn btn-ghost table-action-danger"
                   type="button"
                   disabled={busyId != null}
-                  onClick={() => deactivate(detail)}
+                  onClick={() => askDeactivate(detail)}
                 >
                   Deactivate
                 </button>
@@ -337,11 +341,62 @@ export default function Companies() {
                 className="btn btn-primary"
                 type="button"
                 disabled={busyId != null}
-                onClick={() => activate(detail)}
+                onClick={() => askActivate(detail)}
               >
                 {String(busyId) === String(detail.id) ? "Activating…" : "Activate"}
               </button>
             )}
+          </div>
+        </Modal>
+      ) : null}
+
+      {confirm ? (
+        <Modal
+          title={confirm.kind === "activate" ? "Activate company" : "Deactivate company"}
+          onClose={() => (busyId ? null : setConfirm(null))}
+        >
+          <div className="stack">
+            {confirm.kind === "activate" ? (
+              <p>
+                Reactivate <strong>{confirm.row.name || `Company #${confirm.row.id}`}</strong>?
+                It will be available for Use company again.
+              </p>
+            ) : (
+              <p>
+                Deactivate company <strong>#{confirm.row.id}</strong>
+                {confirm.row.name ? ` (${confirm.row.name})` : ""}?
+                Users cannot select it until reactivated.
+              </p>
+            )}
+            <div className="form-actions">
+              <button
+                className="btn btn-ghost"
+                type="button"
+                disabled={busyId != null}
+                onClick={() => setConfirm(null)}
+              >
+                Cancel
+              </button>
+              {confirm.kind === "activate" ? (
+                <button
+                  className="btn btn-primary"
+                  type="button"
+                  disabled={busyId != null}
+                  onClick={() => runActivate(confirm.row)}
+                >
+                  {busyId != null ? "Activating…" : "Activate"}
+                </button>
+              ) : (
+                <button
+                  className="btn btn-ghost table-action-danger"
+                  type="button"
+                  disabled={busyId != null}
+                  onClick={() => runDeactivate(confirm.row)}
+                >
+                  {busyId != null ? "Deactivating…" : "Deactivate"}
+                </button>
+              )}
+            </div>
           </div>
         </Modal>
       ) : null}
