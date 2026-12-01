@@ -29,6 +29,7 @@ import {
   NEXT_STATUS,
   parseIsoDateOnly,
   statusList,
+  toIsoDatePayload,
   usePaged,
   useResource,
   useSearchFocus,
@@ -207,6 +208,12 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
     ]);
     const startDay = parseIsoDateOnly(form.start_date);
     const endDay = parseIsoDateOnly(form.end_date);
+    if (form.start_date && !startDay) {
+      nextIssues.start_date = "start_date must be a valid YYYY-MM-DD date";
+    }
+    if (form.end_date && !endDay) {
+      nextIssues.end_date = "end_date must be a valid YYYY-MM-DD date";
+    }
     if (startDay && endDay && endDay < startDay) {
       nextIssues.end_date = "End date must be on or after start date";
     }
@@ -224,8 +231,8 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       bilty_ids,
       source: form.source.trim(),
       destination: form.destination.trim(),
-      start_date: form.start_date || null,
-      end_date: form.end_date || null,
+      start_date: toIsoDatePayload(form.start_date),
+      end_date: toIsoDatePayload(form.end_date),
     };
 
     try {
@@ -295,7 +302,7 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       <Field label="Destination" required error={issues.destination}>
         <input value={form.destination} onChange={set("destination")} placeholder="Delhi" />
       </Field>
-      <Field label="Start date" hint="Optional">
+      <Field label="Start date" error={issues.start_date} hint="Optional · YYYY-MM-DD">
         <input type="date" value={form.start_date} onChange={set("start_date")} />
       </Field>
       <Field label="End date" error={issues.end_date} hint="Optional · on/after start">

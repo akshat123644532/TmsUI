@@ -32,6 +32,7 @@ import {
   includesQuery,
   initials,
   today,
+  toIsoDatePayload,
   usePaged,
   useResource,
   useSearchFocus,
@@ -540,11 +541,26 @@ function AssignmentForm({
     setBusy(true);
     setError("");
 
+    const start_date = toIsoDatePayload(form.start_date);
+    const end_date = toIsoDatePayload(form.end_date);
+    if (!start_date) {
+      setIssues((current) => ({ ...current, start_date: "start_date must be a valid YYYY-MM-DD date" }));
+      return;
+    }
+    if (form.end_date && !end_date) {
+      setIssues((current) => ({ ...current, end_date: "end_date must be a valid YYYY-MM-DD date" }));
+      return;
+    }
+    if (start_date && end_date && end_date < start_date) {
+      setIssues((current) => ({ ...current, end_date: "End date must be on or after start date" }));
+      return;
+    }
+
     const body = {
       vehicle_id: Number(form.vehicle_id),
       assignment_role: role,
-      start_date: form.start_date,
-      end_date: form.end_date || null,
+      start_date,
+      end_date,
       is_active: Number(form.is_active),
       ...(role === "DRIVER"
         ? { driver_id: Number(form.person_id), helper_id: null }
@@ -627,8 +643,8 @@ function AssignmentForm({
         <Field label="Start date" required error={issues.start_date}>
           <input type="date" value={form.start_date} onChange={set("start_date")} />
         </Field>
-        <Field label="End date" hint="Optional while open">
-          <input type="date" value={form.end_date} onChange={set("end_date")} />
+        <Field label="End date" error={issues.end_date} hint="Optional while open">
+          <input type="date" value={form.end_date} min={form.start_date || undefined} onChange={set("end_date")} />
         </Field>
         {editing ? (
           <Field label="Status">

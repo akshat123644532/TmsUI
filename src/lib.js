@@ -293,6 +293,14 @@ export function parseIsoDateOnly(value) {
   return date;
 }
 
+/** Backend isoDate payload: exact YYYY-MM-DD, or null if empty/invalid. */
+export function toIsoDatePayload(value) {
+  if (value === undefined || value === null || String(value).trim() === "") return null;
+  const parsed = parseIsoDateOnly(value);
+  if (!parsed) return null;
+  return toIsoDateOnly(parsed);
+}
+
 function toIsoDateOnly(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
