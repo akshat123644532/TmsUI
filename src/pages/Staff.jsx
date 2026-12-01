@@ -208,11 +208,40 @@ export default function Staff() {
 
   useEffect(() => setQuery(params.get("q") || ""), [params]);
 
+  const setPersonStatus = async (row, status) => {
+    const nextStatus = Number(status);
+    if (Number(row.status) === nextStatus) return;
+    if (!row.mobile) {
+      toast("Mobile is required to update status");
+      return;
+    }
+    const path = tab === "drivers" ? endpoints.driver(row.id) : endpoints.helper(row.id);
+    const label = tab === "drivers" ? "Driver" : "Helper";
+    try {
+      await api(path, {
+        method: "PUT",
+        body: {
+          name: row.name,
+          mobile: row.mobile,
+          email: row.email || null,
+          address: row.address || null,
+          status: nextStatus,
+        },
+      });
+      toast(`${label} ${nextStatus === 1 ? "activated" : "deactivated"}`);
+      if (detail?.id === row.id) setDetail({ ...row, status: nextStatus });
+      reload();
+    } catch (err) {
+      toast(err.message || "Could not update status");
+    }
+  };
+
   const removePerson = async (row) => {
     const path = tab === "drivers" ? endpoints.driver(row.id) : endpoints.helper(row.id);
     try {
       await api(path, { method: "DELETE" });
       toast(tab === "drivers" ? "Driver deactivated" : "Helper deactivated");
+      if (detail?.id === row.id) setDetail({ ...row, status: 0 });
       reload();
     } catch (err) {
       toast(err.message || "Could not delete");
@@ -221,7 +250,7 @@ export default function Staff() {
 
   return (
     <section>
-      <PageHeader title="Drivers & Helpers" subtitle="People assigned to vehicles and trips.">
+      <PageHeader title="Drivers & Helpers" subtitle="People assigned to vehicles and trips. Change Active / Inactive from the status column.">
         <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
           {tab === "drivers" ? "New Driver" : "New Helper"}
         </button>
@@ -254,18 +283,40 @@ export default function Staff() {
               { key: "mobile", label: "Mobile", render: (row) => row.mobile || "—" },
               { key: "email", label: "Email", render: (row) => row.email || "—" },
               { key: "address", label: "Address", render: (row) => row.address || "—" },
-              { key: "status", label: "Status", render: (row) => <StatusPill value={row.status} active /> },
+              {
+                key: "status",
+                label: "Status",
+                render: (row) => (
+                  <Select
+                    value={String(Number(row.status) === 1 ? 1 : 0)}
+                    aria-label={`Status for ${row.name || "person"}`}
+                    onChange={(event) => setPersonStatus(row, event.target.value)}
+                  >
+                    <option value="1">Active</option>
+                    <option value="0">Inactive</option>
+                  </Select>
+                ),
+              },
               {
                 key: "actions",
                 label: "",
                 render: (row) => (
                   <RowActions>
                     <ViewButton onClick={() => setDetail(row)} />
-                    <DeleteButton
-                      disabled={Number(row.status) === 0}
-                      confirmMessage={`Deactivate ${row.name || (tab === "drivers" ? "this driver" : "this helper")}?`}
-                      onClick={() => removePerson(row)}
-                    />
+                    {Number(row.status) === 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost table-action"
+                        onClick={() => setPersonStatus(row, 1)}
+                      >
+                        Activate
+                      </button>
+                    ) : (
+                      <DeleteButton
+                        confirmMessage={`Deactivate ${row.name || (tab === "drivers" ? "this driver" : "this helper")}?`}
+                        onClick={() => removePerson(row)}
+                      />
+                    )}
                   </RowActions>
                 ),
               },
@@ -282,6 +333,17 @@ export default function Staff() {
             ["Address", detail.address],
             ["Status", Number(detail.status) === 1 ? "Active" : "Inactive"],
           ]} />
+          <div className="form-grid" style={{ marginTop: 12 }}>
+            <Field label="Change status">
+              <Select
+                value={String(Number(detail.status) === 1 ? 1 : 0)}
+                onChange={(event) => setPersonStatus(detail, event.target.value)}
+              >
+                <option value="1">Active</option>
+                <option value="0">Inactive</option>
+              </Select>
+            </Field>
+          </div>
           <StaffAssignmentHistory
             kind={tab === "drivers" ? "driver" : "helper"}
             personId={detail.id}
