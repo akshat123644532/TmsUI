@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import { api, fetchAll } from "../api";
+import { useNavigate } from "react-router-dom";
+import { api, deactivateCompany, fetchAll, updateCompany } from "../api";
 import { endpoints } from "../api/endpoints";
 import { useAuth } from "../auth";
 import {
   Banner,
   DataTable,
-  DeleteButton,
   DetailList,
   Field,
   FormActions,
@@ -101,9 +101,12 @@ function CompanyForm({ onClose, onCreated }) {
 export default function Companies() {
   const { user, selectCompany, company } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+  const [actionError, setActionError] = useState("");
   const { data, loading, error, reload } = useResource(async () => {
     const listed = await fetchAll(endpoints.companies, "companies");
     return listed.rows || [];
@@ -114,6 +117,7 @@ export default function Companies() {
     [data, query]
   );
   const pager = usePaged(filtered);
+  const selectedId = company?.id != null ? String(company.id) : null;
 
   if (!isSuperAdminRole(user?.user_type)) {
     return (
@@ -124,41 +128,131 @@ export default function Companies() {
     );
   }
 
-  const deactivate = async (row) => {
+  const activate = async (row) => {
+    if (busyId) return;
+    if (!window.confirm(`Reactivate this company?\n\n${row.name || `Company #${row.id}`}`)) return;
+    setBusyId(row.id);
+    setActionError("");
     try {
-      await api(`${endpoints.companies}/${row.id}`, { method: "DELETE" });
-      if (String(company?.id) === String(row.id)) {
-        selectCompany(null);
-      }
-      toast("Company deactivated");
+      await updateCompany(row.id, { name: row.name, status: 1 });
+      toast(`Company #${row.id} activated`);
+      if (detail?.id === row.id) setDetail({ ...row, status: 1 });
       reload();
     } catch (err) {
+      setActionError(err.message || "Could not activate company");
+      toast(err.message || "Could not activate company");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const deactivate = async (row) => {
+    if (busyId) return;
+    if (!window.confirm(`Deactivate company #${row.id}? Users cannot select it until reactivated.`)) return;
+    setBusyId(row.id);
+    setActionError("");
+    try {
+      await deactivateCompany(row.id);
+      const wasSelected = String(company?.id) === String(row.id);
+      if (wasSelected) {
+        await selectCompany(null);
+        toast("Active company was deactivated — select another");
+      } else {
+        toast(`Company #${row.id} deactivated`);
+      }
+      if (detail?.id === row.id) setDetail({ ...row, status: 0 });
+      reload();
+    } catch (err) {
+      setActionError(err.message || "Could not deactivate company");
       toast(err.message || "Could not deactivate company");
+    } finally {
+      setBusyId(null);
     }
   };
 
   const openDesk = async (row) => {
+    if (busyId) return;
     if (Number(row.status) !== 1) {
       toast("Activate the company before opening its desk");
       return;
     }
+    setBusyId(row.id);
+    setActionError("");
     try {
       await selectCompany({ id: row.id, name: row.name });
       toast(`Opened ${row.name}`);
+      navigate("/", { replace: true });
     } catch (err) {
+      setActionError(err.message || "Could not open company desk");
       toast(err.message || "Could not open company desk");
+    } finally {
+      setBusyId(null);
     }
+  };
+
+  const renderActions = (row) => {
+    const active = Number(row.status) === 1;
+    const selected = selectedId === String(row.id);
+    const rowBusy = busyId != null && String(busyId) === String(row.id);
+    const otherBusy = busyId != null && !rowBusy;
+
+    if (!active) {
+      return (
+        <RowActions>
+          <ViewButton onClick={() => setDetail(row)} />
+          <button
+            className="btn btn-primary table-action"
+            type="button"
+            disabled={otherBusy || rowBusy}
+            onClick={() => activate(row)}
+          >
+            {rowBusy ? "Activating…" : "Activate"}
+          </button>
+        </RowActions>
+      );
+    }
+
+    return (
+      <RowActions>
+        <ViewButton onClick={() => setDetail(row)} />
+        {selected ? (
+          <button className="btn btn-ghost table-action" type="button" disabled>
+            Selected
+          </button>
+        ) : (
+          <button
+            className="btn btn-primary table-action"
+            type="button"
+            disabled={otherBusy || rowBusy}
+            onClick={() => openDesk(row)}
+          >
+            {rowBusy ? "Opening…" : "Use company"}
+          </button>
+        )}
+        <button
+          className="btn btn-ghost table-action table-action-danger"
+          type="button"
+          disabled={otherBusy || rowBusy}
+          onClick={() => deactivate(row)}
+        >
+          {rowBusy ? "Deactivating…" : "Deactivate"}
+        </button>
+      </RowActions>
+    );
   };
 
   return (
     <>
-      <PageHeader title="Companies" subtitle="Create companies and open any company desk.">
+      <PageHeader
+        title="Companies"
+        subtitle="Super Admin creates company + Company Admin. Activate/deactivate tenants here. Only active companies can be used as session context."
+      >
         <button className="btn btn-primary" type="button" onClick={() => setModal(true)}>
           New company
         </button>
       </PageHeader>
 
-      {error ? <Banner tone="danger">{error}</Banner> : null}
+      {error || actionError ? <Banner>{error || actionError}</Banner> : null}
 
       <section className="panel">
         <div className="panel-head">
@@ -174,8 +268,8 @@ export default function Companies() {
             empty={query ? "No companies match this search." : "No companies yet."}
             emptyAction={query ? null : { label: "New company", onClick: () => setModal(true) }}
             columns={[
-              { key: "name", label: "Name" },
-              { key: "id", label: "ID" },
+              { key: "id", label: "ID", render: (row) => row.id },
+              { key: "name", label: "Name", render: (row) => <strong>{row.name}</strong> },
               {
                 key: "status",
                 label: "Status",
@@ -183,24 +277,8 @@ export default function Companies() {
               },
               {
                 key: "actions",
-                label: "",
-                render: (row) => (
-                  <RowActions>
-                    <ViewButton onClick={() => setDetail(row)} />
-                    {Number(row.status) === 1 ? (
-                      <button className="btn btn-ghost" type="button" onClick={() => openDesk(row)}>
-                        Use company
-                      </button>
-                    ) : null}
-                    {Number(row.status) === 1 ? (
-                      <DeleteButton
-                        label="Deactivate"
-                        confirmMessage={`Deactivate ${row.name}?`}
-                        onClick={() => deactivate(row)}
-                      />
-                    ) : null}
-                  </RowActions>
-                ),
+                label: "Actions",
+                render: (row) => renderActions(row),
               },
             ]}
           />
@@ -230,20 +308,41 @@ export default function Companies() {
               ["Created", detail.created_at || "—"],
             ]}
           />
-          {Number(detail.status) === 1 ? (
-            <div className="form-actions">
+          <div className="form-actions">
+            {Number(detail.status) === 1 ? (
+              <>
+                {selectedId === String(detail.id) ? (
+                  <button className="btn btn-ghost" type="button" disabled>Selected</button>
+                ) : (
+                  <button
+                    className="btn btn-primary"
+                    type="button"
+                    disabled={busyId != null}
+                    onClick={() => openDesk(detail)}
+                  >
+                    Use company
+                  </button>
+                )}
+                <button
+                  className="btn btn-ghost table-action-danger"
+                  type="button"
+                  disabled={busyId != null}
+                  onClick={() => deactivate(detail)}
+                >
+                  Deactivate
+                </button>
+              </>
+            ) : (
               <button
                 className="btn btn-primary"
                 type="button"
-                onClick={() => {
-                  openDesk(detail);
-                  setDetail(null);
-                }}
+                disabled={busyId != null}
+                onClick={() => activate(detail)}
               >
-                Use company
+                {String(busyId) === String(detail.id) ? "Activating…" : "Activate"}
               </button>
-            </div>
-          ) : null}
+            )}
+          </div>
         </Modal>
       ) : null}
     </>

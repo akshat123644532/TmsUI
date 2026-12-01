@@ -216,3 +216,11 @@ export async function pingApi() {
 
   return res.json();
 }
+
+export function updateCompany(id, body) {
+  return api(`/api/companies/${id}`, { method: "PUT", body });
+}
+
+export function deactivateCompany(id) {
+  return api(`/api/companies/${id}`, { method: "DELETE" });
+}

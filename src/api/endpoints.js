@@ -4,6 +4,7 @@
 export const endpoints = {
   health: "/api",
   companies: "/api/companies",
+  company: (id) => `/api/companies/${id}`,
   login: "/api/login",
   refresh: "/api/auth/refresh",
   logout: "/api/logout",
