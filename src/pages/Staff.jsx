@@ -5,7 +5,6 @@ import { endpoints } from "../api/endpoints";
 import {
   Banner,
   DataTable,
-  DeleteButton,
   DetailList,
   Field,
   FormActions,
@@ -13,7 +12,6 @@ import {
   Modal,
   PageHeader,
   Pager,
-  RowActions,
   SearchField,
   Select,
   StatusNext,
@@ -237,18 +235,6 @@ export default function Staff() {
     }
   };
 
-  const removePerson = async (row) => {
-    const path = tab === "drivers" ? endpoints.driver(row.id) : endpoints.helper(row.id);
-    try {
-      await api(path, { method: "DELETE" });
-      toast(tab === "drivers" ? "Driver deactivated" : "Helper deactivated");
-      if (detail?.id === row.id) setDetail({ ...row, status: 0 });
-      reload();
-    } catch (err) {
-      toast(err.message || "Could not delete");
-    }
-  };
-
   return (
     <section>
       <PageHeader title="Drivers & Helpers" subtitle="People assigned to vehicles and trips.">
@@ -302,18 +288,7 @@ export default function Staff() {
               {
                 key: "actions",
                 label: "",
-                render: (row) => (
-                  <RowActions>
-                    <ViewButton onClick={() => setDetail(row)} />
-                    {Number(row.status) === 1 ? (
-                      <DeleteButton
-                        label="Deactivate"
-                        confirmMessage={`Deactivate ${row.name || (tab === "drivers" ? "this driver" : "this helper")}?`}
-                        onClick={() => removePerson(row)}
-                      />
-                    ) : null}
-                  </RowActions>
-                ),
+                render: (row) => <ViewButton onClick={() => setDetail(row)} />,
               },
             ]}
           />
