@@ -80,7 +80,14 @@ function InvoiceForm({ clients, trips, bilties, onClose, onCreated }) {
       ["invoice_date", header.invoice_date, "Choose an invoice date"],
     ]);
     if (header.due_date && header.invoice_date && header.due_date < header.invoice_date) {
-      nextIssues.due_date = "Due date cannot be before the invoice date";
+      nextIssues.due_date = "Due date must be on or after invoice date";
+    }
+    const hasLine = items.some((item) => {
+      const charges = num(item.freight) + num(item.detention) + num(item.hamali) + num(item.other_charges);
+      return String(item.description || "").trim() && charges > 0;
+    });
+    if (!hasLine) {
+      nextIssues.items = "At least one line item with description and charges is required";
     }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
@@ -170,10 +177,11 @@ function InvoiceForm({ clients, trips, bilties, onClose, onCreated }) {
             }}
           />
         </Field>
-        <Field label="Due date" error={issues.due_date}>
+        <Field label="Due date" error={issues.due_date} hint="Must be on/after invoice date">
           <input
             type="date"
             value={header.due_date}
+            min={header.invoice_date || undefined}
             onChange={(event) => {
               setHeader({ ...header, due_date: event.target.value });
               setIssues((current) => ({ ...current, due_date: "" }));
@@ -205,8 +213,9 @@ function InvoiceForm({ clients, trips, bilties, onClose, onCreated }) {
           />
         </Field>
       </div>
+      <p className="form-hint">Due date must be on/after invoice date; at least one line item required</p>
       <p className="form-hint">status always starts as DRAFT · taxable/subtotal/total/balance are calculated from line items</p>
-      <p className="form-hint">invoice_items: trip_id, bilty_id, description, freight, detention, hamali, other_charges (item_total auto)</p>
+      {issues.items ? <p className="form-error">{issues.items}</p> : null}
       {items.map((item, index) => (
         <div className="line-card" key={index}>
           <div className="form-grid">
@@ -332,7 +341,7 @@ export default function Invoices() {
 
   return (
     <section>
-      <PageHeader title="Invoices" subtitle="Draft invoices with freight, detention, hamali, tax, and balance.">
+      <PageHeader title="Invoices" subtitle="Due date must be on/after invoice date; at least one line item required">
         <button className="btn btn-primary" type="button" onClick={() => setModal("invoice")}>New Invoice</button>
       </PageHeader>
       <Banner>{error || actionError}</Banner>

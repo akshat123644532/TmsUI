@@ -29,17 +29,41 @@ import {
 } from "../lib";
 import { useToast } from "../toast";
 
-function SettlementForm({ trips, onClose, onCreated }) {
+const SETTLEMENT_READY = new Set([
+  "DELIVERED",
+  "FINAL_REPORT_SUBMITTED",
+  "VERIFIED",
+  "COMPLETED",
+  "CLOSED",
+]);
+
+function normalizeTripStatus(status) {
+  return String(status || "").trim().toUpperCase().replace(/\s+/g, "_");
+}
+
+function isOpenSettlement(row) {
+  return String(row?.status || "").toUpperCase() === "PENDING";
+}
+
+function SettlementForm({ trips, settlements, onClose, onCreated }) {
+  const eligible = trips.filter((trip) => SETTLEMENT_READY.has(normalizeTripStatus(trip.status)));
   const [error, setError] = useState("");
   const [issues, setIssues] = useState({});
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ trip_id: "", remarks: "" });
 
+  const openSettlement = form.trip_id
+    ? (settlements || []).find((row) => String(row.trip_id) === String(form.trip_id) && isOpenSettlement(row))
+    : null;
+
   const submit = async (event) => {
     event.preventDefault();
     const nextIssues = blankIssues([["trip_id", form.trip_id, "Select a trip"]]);
+    if (form.trip_id && openSettlement) {
+      nextIssues.trip_id = `Trip already has an open settlement #${openSettlement.id}`;
+    }
     setIssues(nextIssues);
-    if (hasIssues(nextIssues)) return;
+    if (hasIssues(nextIssues) || openSettlement) return;
 
     setBusy(true);
     setError("");
@@ -62,7 +86,7 @@ function SettlementForm({ trips, onClose, onCreated }) {
   return (
     <form onSubmit={submit} className="form-grid" noValidate>
       <FormLegend />
-      <Field label="Trip" required error={issues.trip_id}>
+      <Field label="Trip" required error={issues.trip_id} hint="Only trips at DELIVERED or later">
         <Select
           value={form.trip_id}
           onChange={(event) => {
@@ -71,19 +95,31 @@ function SettlementForm({ trips, onClose, onCreated }) {
           }}
         >
           <option value="">Select trip</option>
-          {trips.map((trip) => (
-            <option key={trip.id} value={trip.id}>{tripLabel(trip)}</option>
+          {eligible.map((trip) => (
+            <option key={trip.id} value={trip.id}>{tripLabel(trip)} · {normalizeTripStatus(trip.status)}</option>
           ))}
         </Select>
       </Field>
       <Field label="Remarks">
         <input value={form.remarks} onChange={(event) => setForm({ ...form, remarks: event.target.value })} />
       </Field>
-      <p className="form-hint span-2">
-        Balance = Advance + Carry-Forward − Approved Expenses. Settled / carry-forward records show verified_by and verified_at. No delete — Cancel via trip/expense flows only.
-      </p>
+      {openSettlement ? (
+        <p className="form-error span-2">Trip already has an open settlement #{openSettlement.id}</p>
+      ) : null}
+      {!eligible.length ? (
+        <p className="form-hint span-2">No trips at DELIVERED or later. Create is enabled only when trip status ≥ DELIVERED.</p>
+      ) : (
+        <p className="form-hint span-2">
+          Balance = Advance + Carry-Forward − Approved Expenses. Settled / carry-forward records show verified_by and verified_at. No delete — Cancel via trip/expense flows only.
+        </p>
+      )}
       {error ? <p className="form-error span-2">{error}</p> : null}
-      <FormActions onCancel={onClose} busy={busy} submitLabel="Create settlement" />
+      <FormActions
+        onCancel={onClose}
+        busy={busy}
+        submitDisabled={!eligible.length || Boolean(openSettlement)}
+        submitLabel="Create settlement"
+      />
     </form>
   );
 }
@@ -147,6 +183,10 @@ export default function Settlements() {
     [data, query, tripNames]
   );
   const pager = usePaged(filtered);
+  const canCreate = useMemo(
+    () => (data?.trips || []).some((trip) => SETTLEMENT_READY.has(normalizeTripStatus(trip.status))),
+    [data]
+  );
 
   const patch = async (row, status) => {
     setActionError("");
@@ -181,8 +221,8 @@ export default function Settlements() {
 
   return (
     <section>
-      <PageHeader title="Trip Settlement" subtitle="Advance + Carry-Forward − Approved Expenses = Balance. Verifier shown after settle / carry-forward.">
-        <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
+      <PageHeader title="Trip Settlement" subtitle="Create only when trip status ≥ DELIVERED. Advance + Carry-Forward − Approved Expenses = Balance.">
+        <button className="btn btn-primary" type="button" disabled={!canCreate} onClick={() => setOpen(true)}>
           New Settlement
         </button>
       </PageHeader>
@@ -196,7 +236,7 @@ export default function Settlements() {
           <DataTable
             rows={pager.rows}
             empty={query ? "No settlements match this search." : "No trip settlements yet."}
-            emptyAction={query ? null : { label: "New Settlement", onClick: () => setOpen(true) }}
+            emptyAction={query || !canCreate ? null : { label: "New Settlement", onClick: () => setOpen(true) }}
             columns={[
               { key: "trip", label: "Trip", render: (row) => row.trip_name },
               { key: "advance", label: "Advance", align: "right", render: (row) => money(row.total_advance) },
@@ -240,6 +280,7 @@ export default function Settlements() {
         <Modal title="New Settlement" onClose={() => setOpen(false)}>
           <SettlementForm
             trips={data.trips}
+            settlements={data.settlements}
             onClose={() => setOpen(false)}
             onCreated={() => { setOpen(false); toast("Settlement created"); reload(); }}
           />

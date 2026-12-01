@@ -47,6 +47,8 @@ function PaymentForm({ invoices, onClose, onCreated }) {
     setForm((current) => ({ ...current, [key]: event.target.value }));
     setIssues((current) => ({ ...current, [key]: "" }));
   };
+  const selected = payable.find((invoice) => String(invoice.id) === String(form.invoice_id));
+  const balance = num(selected?.balance_amount);
   const net = Math.max(0, num(form.gross_amount) - num(form.deduction_amount));
 
   const submit = async (event) => {
@@ -58,6 +60,9 @@ function PaymentForm({ invoices, onClose, onCreated }) {
     ]);
     if (!nextIssues.gross_amount && num(form.gross_amount) <= 0) {
       nextIssues.gross_amount = "Enter an amount greater than 0";
+    }
+    if (!nextIssues.gross_amount && form.invoice_id && num(form.gross_amount) > balance) {
+      nextIssues.gross_amount = `Amount cannot exceed invoice balance (${money(balance)})`;
     }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
@@ -88,21 +93,28 @@ function PaymentForm({ invoices, onClose, onCreated }) {
   return (
     <form onSubmit={submit} className="form-grid" noValidate>
       <FormLegend />
-      <Field label="Invoice" required error={issues.invoice_id}>
+      <Field label="Invoice" required error={issues.invoice_id} hint={selected ? `Balance ${money(balance)}` : undefined}>
         <Select value={form.invoice_id} onChange={set("invoice_id")}>
           <option value="">Select a sent invoice</option>
           {payable.map((invoice) => (
             <option key={invoice.id} value={invoice.id}>
-              {invoice.invoice_number} · due {money(invoice.balance_amount)}
+              {invoice.invoice_number} · balance {money(invoice.balance_amount)}
             </option>
           ))}
         </Select>
       </Field>
       <Field label="Payment date" required error={issues.payment_date}>
-        <input type="date" value={form.payment_date} onChange={set("payment_date")} />
+        <input type="date" value={form.payment_date} onChange={set("payment_date")} required />
       </Field>
-      <Field label="Gross amount" required error={issues.gross_amount} hint="invoice_payments.gross_amount">
-        <input type="number" min="0.01" step="0.01" value={form.gross_amount} onChange={set("gross_amount")} />
+      <Field label="Gross amount" required error={issues.gross_amount} hint={selected ? `Max ${money(balance)}` : "invoice_payments.gross_amount"}>
+        <input
+          type="number"
+          min="0.01"
+          max={selected ? balance : undefined}
+          step="0.01"
+          value={form.gross_amount}
+          onChange={set("gross_amount")}
+        />
       </Field>
       <Field label="Deduction amount">
         <input type="number" min="0" step="0.01" value={form.deduction_amount} onChange={set("deduction_amount")} />

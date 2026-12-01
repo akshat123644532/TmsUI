@@ -47,6 +47,22 @@ function ClientForm({ onClose, onCreated }) {
     const nextIssues = blankIssues([
       ["name", form.name, "Enter the client name"],
     ]);
+    const mobile = form.mobile.trim();
+    if (mobile && !/^\d{10,15}$/.test(mobile)) {
+      nextIssues.mobile = "Mobile must be 10–15 digits";
+    }
+    const email = form.email.trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      nextIssues.email = "Enter a valid email";
+    }
+    const billingEmail = form.billing_email.trim();
+    if (billingEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(billingEmail)) {
+      nextIssues.billing_email = "Enter a valid billing email";
+    }
+    const gst = form.gst_number.trim();
+    if (gst && gst.length !== 15) {
+      nextIssues.gst_number = "GSTIN must be 15 characters when set";
+    }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
@@ -82,19 +98,19 @@ function ClientForm({ onClose, onCreated }) {
       <Field label="Client name" required error={issues.name}>
         <input value={form.name} onChange={set("name")} placeholder="Acme Logistics" />
       </Field>
-      <Field label="Mobile">
-        <input value={form.mobile} onChange={set("mobile")} placeholder="9876543210" />
+      <Field label="Mobile" error={issues.mobile} hint="10–15 digits">
+        <input type="tel" inputMode="numeric" value={form.mobile} onChange={set("mobile")} placeholder="9876543210" maxLength={15} />
       </Field>
-      <Field label="Email">
+      <Field label="Email" error={issues.email}>
         <input type="email" value={form.email} onChange={set("email")} />
       </Field>
-      <Field label="GST number">
-        <input value={form.gst_number} onChange={set("gst_number")} />
+      <Field label="GST number" error={issues.gst_number} hint="15 chars when set">
+        <input value={form.gst_number} onChange={set("gst_number")} maxLength={15} />
       </Field>
       <Field label="State code" hint="GST state code, e.g. 27 (Maharashtra) — drives CGST/SGST vs IGST">
         <input value={form.state_code} onChange={set("state_code")} placeholder="27" maxLength={10} />
       </Field>
-      <Field label="Billing email">
+      <Field label="Billing email" error={issues.billing_email}>
         <input type="email" value={form.billing_email} onChange={set("billing_email")} placeholder="accounts@client.com" />
       </Field>
       <Field label="Payment terms" hint="e.g. Net 30">
@@ -149,7 +165,7 @@ export default function Clients() {
 
   return (
     <section>
-      <PageHeader title="Clients" subtitle="Clients billed for trips and shipments.">
+      <PageHeader title="Clients" subtitle="Mobile 10–15 digits; email format; GSTIN 15 chars when set">
         <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
           New Client
         </button>

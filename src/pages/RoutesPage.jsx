@@ -183,8 +183,8 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
     bilty_ids: linkedBiltyIds(initial),
     source: initial?.source || "",
     destination: initial?.destination || "",
-    start_date: initial?.start_date ? String(initial.start_date).slice(0, 16) : "",
-    end_date: initial?.end_date ? String(initial.end_date).slice(0, 16) : "",
+    start_date: initial?.start_date ? String(initial.start_date).slice(0, 10) : "",
+    end_date: initial?.end_date ? String(initial.end_date).slice(0, 10) : "",
   });
 
   const set = (key) => (event) => {
@@ -204,6 +204,9 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       ["source", form.source, "Enter the source"],
       ["destination", form.destination, "Enter the destination"],
     ]);
+    if (form.start_date && form.end_date && form.end_date < form.start_date) {
+      nextIssues.end_date = "End date must be on or after start date";
+    }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
@@ -219,7 +222,7 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       source: form.source.trim(),
       destination: form.destination.trim(),
       start_date: form.start_date || null,
-      end_date: editing ? (form.end_date || null) : null,
+      end_date: form.end_date || null,
     };
 
     try {
@@ -289,14 +292,18 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       <Field label="Destination" required error={issues.destination}>
         <input value={form.destination} onChange={set("destination")} placeholder="Delhi" />
       </Field>
-      <Field label="Start date">
-        <input type="datetime-local" value={form.start_date} onChange={set("start_date")} />
+      <Field label="Start date" hint="Optional · YYYY-MM-DD">
+        <input type="date" value={form.start_date} onChange={set("start_date")} />
       </Field>
-      {editing ? (
-        <Field label="End date">
-          <input type="datetime-local" value={form.end_date} onChange={set("end_date")} />
-        </Field>
-      ) : null}
+      <Field label="End date" error={issues.end_date} hint="Optional · must be on/after start">
+        <input
+          type="date"
+          value={form.end_date}
+          min={form.start_date || undefined}
+          onChange={set("end_date")}
+        />
+      </Field>
+      <p className="field-hint span-2">Dates optional; if both set, end ≥ start (YYYY-MM-DD)</p>
       {error ? <p className="form-error span-2">{error}</p> : null}
       <FormActions onCancel={onClose} busy={busy} submitLabel={editing ? "Save trip" : "Create trip"} />
     </form>

@@ -51,6 +51,25 @@ function ReportForm({ trips, onClose, onCreated }) {
       ["trip_id", form.trip_id, "Select a trip"],
       ["report_no", form.report_no, "Enter the report number"],
     ]);
+    if (form.loading_date && form.unloading_date && form.unloading_date < form.loading_date) {
+      nextIssues.unloading_date = "Unloading date must be on or after loading date";
+    }
+    if (form.final_odometer_start !== "" && num(form.final_odometer_start) < 0) {
+      nextIssues.final_odometer_start = "Odometer start must be ≥ 0";
+    }
+    if (form.final_odometer_end !== "" && num(form.final_odometer_end) < 0) {
+      nextIssues.final_odometer_end = "Odometer end must be ≥ 0";
+    }
+    if (
+      form.final_odometer_start !== ""
+      && form.final_odometer_end !== ""
+      && num(form.final_odometer_end) < num(form.final_odometer_start)
+    ) {
+      nextIssues.final_odometer_end = "Odometer end must be ≥ start";
+    }
+    if (form.total_distance_km !== "" && num(form.total_distance_km) < 0) {
+      nextIssues.total_distance_km = "Distance must be ≥ 0";
+    }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
@@ -92,20 +111,31 @@ function ReportForm({ trips, onClose, onCreated }) {
       <Field label="Report no" required error={issues.report_no}>
         <input value={form.report_no} onChange={set("report_no")} placeholder="FR-1001" />
       </Field>
-      <Field label="Odometer start">
+      <Field label="Odometer start" error={issues.final_odometer_start}>
         <input type="number" min="0" step="0.01" value={form.final_odometer_start} onChange={set("final_odometer_start")} />
       </Field>
-      <Field label="Odometer end">
-        <input type="number" min="0" step="0.01" value={form.final_odometer_end} onChange={set("final_odometer_end")} />
+      <Field label="Odometer end" error={issues.final_odometer_end} hint="Must be ≥ start">
+        <input
+          type="number"
+          min={form.final_odometer_start !== "" ? form.final_odometer_start : "0"}
+          step="0.01"
+          value={form.final_odometer_end}
+          onChange={set("final_odometer_end")}
+        />
       </Field>
-      <Field label="Distance (km)">
+      <Field label="Distance (km)" error={issues.total_distance_km}>
         <input type="number" min="0" step="0.01" value={form.total_distance_km} onChange={set("total_distance_km")} />
       </Field>
-      <Field label="Loading date">
+      <Field label="Loading date" error={issues.loading_date}>
         <input type="datetime-local" value={form.loading_date} onChange={set("loading_date")} />
       </Field>
-      <Field label="Unloading date">
-        <input type="datetime-local" value={form.unloading_date} onChange={set("unloading_date")} />
+      <Field label="Unloading date" error={issues.unloading_date} hint="Must be ≥ loading">
+        <input
+          type="datetime-local"
+          value={form.unloading_date}
+          min={form.loading_date || undefined}
+          onChange={set("unloading_date")}
+        />
       </Field>
       <Field label="Remarks">
         <input value={form.remarks} onChange={set("remarks")} />

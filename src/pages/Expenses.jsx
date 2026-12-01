@@ -479,6 +479,10 @@ export default function Expenses() {
   const [tab, setTab] = useState("expenses");
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState("");
+  const [approveRow, setApproveRow] = useState(null);
+  const [approveAmount, setApproveAmount] = useState("");
+  const [approveError, setApproveError] = useState("");
+  const [approveBusy, setApproveBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const typeState = useExpenseTypes();
   const { data, loading, error, reload } = useResource(async () => {
@@ -520,6 +524,42 @@ export default function Expenses() {
       reload();
     } catch (err) {
       setActionError(err.message);
+    }
+  };
+
+  const openApprove = (row) => {
+    setApproveRow(row);
+    setApproveAmount(String(row.requested_amount ?? ""));
+    setApproveError("");
+  };
+
+  const submitApprove = async (event) => {
+    event.preventDefault();
+    if (!approveRow) return;
+    const requested = num(approveRow.requested_amount);
+    const amount = num(approveAmount);
+    if (!(amount > 0)) {
+      setApproveError("Enter an approved amount greater than 0");
+      return;
+    }
+    if (amount > requested) {
+      setApproveError(`Approved amount cannot exceed requested (${money(requested)})`);
+      return;
+    }
+    setApproveBusy(true);
+    setApproveError("");
+    try {
+      await api(endpoints.tripExpenseStatus(approveRow.id), {
+        method: "PATCH",
+        body: { status: "APPROVED", approved_amount: amount },
+      });
+      toast("Expense approved");
+      setApproveRow(null);
+      reload();
+    } catch (err) {
+      setApproveError(err.message);
+    } finally {
+      setApproveBusy(false);
     }
   };
 
@@ -631,11 +671,10 @@ export default function Expenses() {
                     <StatusNext
                       value={row.status}
                       next={NEXT_STATUS.expense[row.status] || []}
-                      onChange={(status) => patch(
-                        endpoints.tripExpenseStatus(row.id),
-                        status,
-                        status === "APPROVED" ? { approved_amount: row.requested_amount } : {}
-                      )}
+                      onChange={(status) => {
+                        if (status === "APPROVED") openApprove(row);
+                        else patch(endpoints.tripExpenseStatus(row.id), status);
+                      }}
                     />
                   ),
                 },
@@ -675,6 +714,35 @@ export default function Expenses() {
             onClose={() => setModal("")}
             onCreated={() => { setModal(""); toast("Mobile expense submitted"); reload(); }}
           />
+        </Modal>
+      ) : null}
+      {approveRow ? (
+        <Modal title="Approve expense" onClose={() => setApproveRow(null)}>
+          <form onSubmit={submitApprove} className="form-grid" noValidate>
+            <FormLegend />
+            <Field label="Requested">
+              <input readOnly value={money(approveRow.requested_amount)} />
+            </Field>
+            <Field
+              label="Approved amount"
+              required
+              error={approveError}
+              hint={`Max ${money(approveRow.requested_amount)}`}
+            >
+              <input
+                type="number"
+                min="0.01"
+                max={num(approveRow.requested_amount)}
+                step="0.01"
+                value={approveAmount}
+                onChange={(event) => {
+                  setApproveAmount(event.target.value);
+                  setApproveError("");
+                }}
+              />
+            </Field>
+            <FormActions onCancel={() => setApproveRow(null)} busy={approveBusy} submitLabel="Approve" />
+          </form>
         </Modal>
       ) : null}
     </section>
