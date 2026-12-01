@@ -1123,12 +1123,18 @@ export default function Fleet() {
                 ? "No assignments match this search."
                 : assignView === "history"
                   ? "No assignment history yet."
-                  : "No active driver or helper assignments."
+                  : roleFilter === "HELPER"
+                    ? "No active helper assignments."
+                    : roleFilter === "DRIVER"
+                      ? "No active driver assignments."
+                      : "No active driver or helper assignments."
             }
             emptyAction={
               query || assignView === "history"
                 ? null
-                : { label: "Assign Driver", onClick: () => setModal("assign-driver") }
+                : roleFilter === "HELPER"
+                  ? { label: "Assign Helper", onClick: () => setModal("assign-helper") }
+                  : { label: "Assign Driver", onClick: () => setModal("assign-driver") }
             }
             columns={[
               { key: "vehicle", label: "Vehicle", render: (row) => <strong>{row.vehicle_name}</strong> },
