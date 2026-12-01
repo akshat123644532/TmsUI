@@ -27,6 +27,7 @@ import {
   hasIssues,
   includesQuery,
   NEXT_STATUS,
+  parseIsoDateOnly,
   statusList,
   usePaged,
   useResource,
@@ -204,7 +205,9 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       ["source", form.source, "Enter the source"],
       ["destination", form.destination, "Enter the destination"],
     ]);
-    if (form.start_date && form.end_date && form.end_date < form.start_date) {
+    const startDay = parseIsoDateOnly(form.start_date);
+    const endDay = parseIsoDateOnly(form.end_date);
+    if (startDay && endDay && endDay < startDay) {
       nextIssues.end_date = "End date must be on or after start date";
     }
     setIssues(nextIssues);
@@ -292,10 +295,10 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
       <Field label="Destination" required error={issues.destination}>
         <input value={form.destination} onChange={set("destination")} placeholder="Delhi" />
       </Field>
-      <Field label="Start date" hint="Optional · YYYY-MM-DD">
+      <Field label="Start date" hint="Optional">
         <input type="date" value={form.start_date} onChange={set("start_date")} />
       </Field>
-      <Field label="End date" error={issues.end_date} hint="Optional · must be on/after start">
+      <Field label="End date" error={issues.end_date} hint="Optional · on/after start">
         <input
           type="date"
           value={form.end_date}
@@ -303,7 +306,7 @@ function TripForm({ options, onClose, onCreated, initial = null }) {
           onChange={set("end_date")}
         />
       </Field>
-      <p className="field-hint span-2">Dates optional; if both set, end ≥ start (YYYY-MM-DD)</p>
+      <p className="field-hint span-2">Dates optional; if both set, end ≥ start (no current-month lock on start)</p>
       {error ? <p className="form-error span-2">{error}</p> : null}
       <FormActions onCancel={onClose} busy={busy} submitLabel={editing ? "Save trip" : "Create trip"} />
     </form>

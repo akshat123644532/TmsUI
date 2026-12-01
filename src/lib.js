@@ -281,12 +281,15 @@ export const EXPIRES_IN_OPTIONS = [
 
 export const DEFAULT_EXPIRES_IN_DAYS = 30;
 
-function parseIsoDateOnly(value) {
-  const raw = String(value || "").slice(0, 10);
+/** Soft YYYY-MM-DD (or datetime prefix) → local Date at midnight; invalid → null. */
+export function parseIsoDateOnly(value) {
+  const raw = String(value || "").trim().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
   const [y, m, d] = raw.split("-").map(Number);
   const date = new Date(y, m - 1, d);
-  if (Number.isNaN(date.getTime())) return null;
+  if (Number.isNaN(date.getTime()) || date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) {
+    return null;
+  }
   return date;
 }
 
