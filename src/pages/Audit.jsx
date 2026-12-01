@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { fetchAll } from "../api";
 import { endpoints } from "../api/endpoints";
 import { useAuth } from "../auth";
 import { Banner, DataTable, PageHeader, Pager, SearchField } from "../components/ui";
-import { formatDate, includesQuery, isAdminRole, usePaged, useResource } from "../lib";
+import { formatDate, includesQuery, isAdminRole, isSuperAdminRole, usePaged, useResource } from "../lib";
 
 function formatDateTime(value) {
   if (!value) return "—";
@@ -12,15 +13,29 @@ function formatDateTime(value) {
   return `${formatDate(value)} ${date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+function userLabel(row) {
+  if (row.user_name) return row.user_name;
+  if (row.user_email) return row.user_email;
+  if (row.user_id) return `#${row.user_id}`;
+  return "—";
+}
+
 export default function Audit() {
-  const { user } = useAuth();
+  const { user, company } = useAuth();
   const [query, setQuery] = useState("");
   const isAdmin = isAdminRole(user?.user_type);
+  const superAdmin = isSuperAdminRole(user?.user_type);
+  const activeCompanyId = company?.id || (!superAdmin ? user?.company_id : null) || null;
+  const needsCompany = superAdmin && !activeCompanyId;
+
   const { data, loading, error } = useResource(async () => {
-    if (!isAdmin) return { rows: [], total: 0 };
+    if (!isAdmin || needsCompany || !activeCompanyId) return { rows: [], total: 0 };
     const logs = await fetchAll(endpoints.auditLogs, "logs");
-    return { rows: logs.rows, total: logs.total };
-  }, [isAdmin]);
+    const rows = (logs.rows || []).filter(
+      (row) => String(row.company_id) === String(activeCompanyId)
+    );
+    return { rows, total: rows.length };
+  }, [isAdmin, needsCompany, activeCompanyId]);
 
   const filtered = useMemo(
     () => (data?.rows || []).filter((row) => includesQuery(row, query, [
@@ -29,7 +44,8 @@ export default function Audit() {
       "entity_id",
       "description",
       "user_id",
-      "ip_address",
+      "user_name",
+      "user_email",
     ])),
     [data, query]
   );
@@ -38,7 +54,7 @@ export default function Audit() {
   if (!isAdmin) {
     return (
       <section>
-        <PageHeader title="Audit Logs" subtitle="Only a company admin can view audit logs." />
+        <PageHeader title="Audit trails" subtitle="History for the active company only." />
         <Banner>Admin access is required.</Banner>
       </section>
     );
@@ -46,32 +62,65 @@ export default function Audit() {
 
   return (
     <section>
-      <PageHeader title="Audit Logs" subtitle="Who changed what — bilty, trip, access and status events." />
-      <Banner>{error}</Banner>
+      <PageHeader
+        title="Audit trails"
+        subtitle="History for the active company only."
+      />
+
+      {activeCompanyId ? (
+        <div className="tenant-banner">
+          <span className="pill mute">Company #{activeCompanyId}</span>
+          {superAdmin ? (
+            <p className="muted">
+              Switch company from <Link to="/companies">Companies</Link> if you need another tenant.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {needsCompany ? (
+        <Banner>
+          Select a company first (Companies → Use company).
+        </Banner>
+      ) : (
+        <Banner>{error}</Banner>
+      )}
+
       <article className="card table-card">
         <div className="card-head">
-          <h2>Audit trail {data ? <span className="count">{filtered.length}</span> : null}</h2>
-          <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
+          <h2>
+            Audit trails
+            {activeCompanyId ? <span className="count">#{activeCompanyId}</span> : null}
+            {!needsCompany && data ? <span className="count">{filtered.length}</span> : null}
+          </h2>
+          {needsCompany ? null : (
+            <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
+          )}
         </div>
-        {loading ? <p className="muted pad">Loading audit logs...</p> : (
+        {needsCompany ? (
+          <p className="muted pad">Select a company to view its audit history.</p>
+        ) : loading ? (
+          <p className="muted pad">Loading audit logs...</p>
+        ) : (
           <DataTable
             rows={pager.rows}
-            empty={query ? "No audit entries match this search." : "No audit entries yet."}
+            empty={query ? "No audit entries match this search." : "No audit entries for this company yet."}
             columns={[
-              { key: "created_at", label: "When", render: (row) => formatDateTime(row.created_at) },
+              { key: "time", label: "Time", render: (row) => formatDateTime(row.created_at) },
+              { key: "user", label: "User", render: (row) => userLabel(row) },
               { key: "action", label: "Action", render: (row) => String(row.action || "—").replaceAll("_", " ") },
               {
                 key: "entity",
                 label: "Entity",
                 render: (row) => (row.entity_type ? `${row.entity_type}${row.entity_id ? ` #${row.entity_id}` : ""}` : "—"),
               },
-              { key: "user_id", label: "User", render: (row) => (row.user_id ? `#${row.user_id}` : "—") },
-              { key: "description", label: "Details", render: (row) => row.description || "—" },
-              { key: "ip_address", label: "IP", render: (row) => row.ip_address || "—" },
+              { key: "description", label: "Description", render: (row) => row.description || "—" },
             ]}
           />
         )}
-        <Pager page={pager.page} totalPages={pager.totalPages} rangeLabel={pager.rangeLabel} onPage={pager.setPage} />
+        {needsCompany ? null : (
+          <Pager page={pager.page} totalPages={pager.totalPages} rangeLabel={pager.rangeLabel} onPage={pager.setPage} />
+        )}
       </article>
     </section>
   );

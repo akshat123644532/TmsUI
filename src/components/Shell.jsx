@@ -23,7 +23,7 @@ const NAV_GROUPS = [
       { to: "/companies", label: "Companies", icon: "crm", superAdmin: true },
       { to: "/users", label: "Users", icon: "gear", admin: true },
       { to: "/access", label: "Module Access", icon: "gear", admin: true },
-      { to: "/audit", label: "Audit Logs", icon: "file", admin: true },
+      { to: "/audit", label: "Audit trails", icon: "file", admin: true },
     ],
   },
   {
