@@ -113,6 +113,28 @@ export function ModuleAccessEditor({ userId, onSaved, onCancel, submitLabel = "S
     });
   };
 
+  const toggleAll = (flag, on) => {
+    setChecked((current) => {
+      const next = { ...current };
+      for (const row of modules) {
+        if (!row.actions.includes(flag)) continue;
+        const key = String(row.id);
+        const actions = new Set(current[key] || []);
+        if (on) {
+          actions.add(flag);
+          if (flag !== "can_view") actions.add("can_view");
+        } else if (flag === "can_view") {
+          actions.clear();
+        } else {
+          actions.delete(flag);
+        }
+        if (actions.size) next[key] = actions;
+        else delete next[key];
+      }
+      return next;
+    });
+  };
+
   const save = async () => {
     setBusy(true);
     setSaveError("");
@@ -152,6 +174,29 @@ export function ModuleAccessEditor({ userId, onSaved, onCancel, submitLabel = "S
           ...ACCESS_FLAGS.map((flag) => ({
             key: flag,
             label: flagLabel(flag),
+            header: (() => {
+              const eligible = modules.filter((row) => row.actions.includes(flag));
+              const selectedCount = eligible.filter((row) => checked[String(row.id)]?.has(flag)).length;
+              const allSelected = eligible.length > 0 && selectedCount === eligible.length;
+              const partiallySelected = selectedCount > 0 && !allSelected;
+              return (
+                <div style={{ display: "grid", justifyItems: "center", gap: 4 }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select all ${flagLabel(flag)}`}
+                      checked={allSelected}
+                      ref={(element) => {
+                        if (element) element.indeterminate = partiallySelected;
+                      }}
+                      onChange={(event) => toggleAll(flag, event.target.checked)}
+                    />
+                    Select all
+                  </label>
+                  <span>{flagLabel(flag)}</span>
+                </div>
+              );
+            })(),
             render: (row) => (
               row.actions.includes(flag) ? (
                 <input

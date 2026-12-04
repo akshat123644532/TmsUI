@@ -253,7 +253,7 @@ export function DataTable({ columns, rows, empty = "No records yet.", emptyActio
           <tr>
             {columns.map((column) => (
               <th key={column.key} className={column.align || ""}>
-                {column.label}
+                {column.header ?? column.label}
               </th>
             ))}
           </tr>
