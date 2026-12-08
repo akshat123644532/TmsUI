@@ -55,7 +55,7 @@ function writeLocalUser(user) {
   localStorage.setItem(LOCAL_KEY, JSON.stringify([user, ...rows]));
 }
 
-function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
+function UserForm({ actor, activeCompanyId, activeCompanyName, initial, onClose, onSaved }) {
   const editing = Boolean(initial);
   const [error, setError] = useState("");
   const [issues, setIssues] = useState({});
@@ -109,6 +109,7 @@ function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
         const saved = {
           id: initial?.id || Date.now(),
           company_id: initial?.company_id || activeCompanyId || actor?.company_id,
+          company_name: initial?.company_name || activeCompanyName || actor?.company_name || "",
           user_type: "COMPANY_USER",
           name: payload.name,
           mobile: payload.mobile,
@@ -146,6 +147,7 @@ function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
           ...payload,
           user_type: "COMPANY_USER",
           company_id: activeCompanyId,
+          company_name: activeCompanyName || "",
         },
         false
       );
@@ -160,7 +162,7 @@ function UserForm({ actor, activeCompanyId, initial, onClose, onSaved }) {
     <form onSubmit={submit} className="form-grid" noValidate>
       <FormLegend />
       <p className="form-hint span-2">
-        Creates a Company User in the active company{activeCompanyId ? ` (#${activeCompanyId})` : ""}. Module access is assigned after save.
+        Creates a Company User in {activeCompanyName ? activeCompanyName : activeCompanyId ? `#${activeCompanyId}` : "the active company"}. Module access is assigned after save.
       </p>
       <Field label="Name" required error={issues.name}>
         <input value={form.name} onChange={set("name")} />
@@ -206,6 +208,7 @@ export default function Users() {
   const superAdmin = isSuperAdminRole(user?.user_type);
   const demo = getToken() === DEMO_TOKEN;
   const activeCompanyId = company?.id || (!superAdmin ? user?.company_id : null) || null;
+  const activeCompanyName = company?.name || user?.company_name || "";
   const needsCompany = superAdmin && !activeCompanyId;
 
   const { data, loading, error, reload } = useResource(async () => {
@@ -349,7 +352,7 @@ export default function Users() {
 
       {superAdmin && activeCompanyId ? (
         <div className="tenant-banner">
-          <span className="pill mute">Company #{activeCompanyId}</span>
+          <span className="pill mute">{activeCompanyName || `Company #${activeCompanyId}`}</span>
           <p className="muted">
             Switch company from <Link to="/companies">Companies</Link> if you need another tenant.
           </p>
@@ -368,7 +371,9 @@ export default function Users() {
         <div className="card-head">
           <h2>
             Company users
-            {activeCompanyId ? <span className="count">#{activeCompanyId}</span> : null}
+            {activeCompanyId ? (
+              <span className="count">{activeCompanyName || `#${activeCompanyId}`}</span>
+            ) : null}
             {!needsCompany && data ? <span className="count">{data.total}</span> : null}
           </h2>
           {needsCompany ? null : (
@@ -438,6 +443,7 @@ export default function Users() {
           <UserForm
             actor={user}
             activeCompanyId={activeCompanyId}
+            activeCompanyName={activeCompanyName}
             initial={editing}
             onClose={closeForm}
             onSaved={saved}

@@ -41,6 +41,11 @@ import { useToast } from "../toast";
 
 const VEHICLE_DOC_TYPES = ["RC", "INSURANCE", "FITNESS", "PERMIT", "PUC", "ROAD_TAX"];
 
+function isPdfFile(file) {
+  if (!file) return false;
+  return file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+}
+
 function PersonPickList({ people, value, onChange, emptyLabel }) {
   const [search, setSearch] = useState("");
   const filtered = useMemo(() => {
@@ -125,6 +130,11 @@ function VehicleDocUpload({ vehicleId, onUploaded }) {
 
   const takeFile = (file) => {
     if (!file) return;
+    if (!isPdfFile(file)) {
+      setForm((current) => ({ ...current, file: null }));
+      setIssues((current) => ({ ...current, file: "Only PDF files are allowed" }));
+      return;
+    }
     setForm((current) => ({ ...current, file }));
     setIssues((current) => ({ ...current, file: "" }));
   };
@@ -137,7 +147,11 @@ function VehicleDocUpload({ vehicleId, onUploaded }) {
       ["issue_date", form.issue_date, "Choose issue date"],
       ["expiry_date", form.expiry_date, "Choose expiry date"],
     ]);
-    if (!form.file) nextIssues.file = "Choose a PDF / JPG / PNG file";
+    if (!form.file) {
+      nextIssues.file = "Choose a PDF file";
+    } else if (!isPdfFile(form.file)) {
+      nextIssues.file = "Only PDF files are allowed";
+    }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
@@ -175,7 +189,7 @@ function VehicleDocUpload({ vehicleId, onUploaded }) {
         </span>
         <div>
           <strong>Upload vehicle document</strong>
-          <p>Choose type, dates, then drop the file.</p>
+          <p>Choose type, dates, then drop the PDF file.</p>
         </div>
       </div>
 
@@ -227,7 +241,7 @@ function VehicleDocUpload({ vehicleId, onUploaded }) {
       >
         <input
           type="file"
-          accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/*"
+          accept=".pdf,application/pdf"
           hidden
           onChange={(event) => takeFile(event.target.files?.[0] || null)}
         />
@@ -241,8 +255,8 @@ function VehicleDocUpload({ vehicleId, onUploaded }) {
           </>
         ) : (
           <>
-            <strong>Drop file here or browse</strong>
-            <small>PDF, JPG, PNG, WEBP</small>
+            <strong>Drop PDF here or browse</strong>
+            <small>PDF only</small>
           </>
         )}
       </label>
@@ -286,6 +300,15 @@ function VehicleDocsPanel({ vehicle, onClose, toast }) {
       await openApiFile(url);
     } catch (err) {
       toast(err.message || "Could not open file");
+    }
+  };
+
+  const downloadFile = async (row) => {
+    if (!row?.document_url) return;
+    try {
+      await openApiFile(row.document_url, { download: true });
+    } catch (err) {
+      toast(err.message || "Could not download file");
     }
   };
 
@@ -338,7 +361,13 @@ function VehicleDocsPanel({ vehicle, onClose, toast }) {
             { key: "number", label: "Number", render: (row) => row.document_number || "—" },
             { key: "issue", label: "Issue", render: (row) => formatDate(row.issue_date) },
             { key: "expiry", label: "Expiry", render: (row) => <ExpiryBadge expiryDate={row.expiry_date} /> },
-            { key: "verify", label: "Verify", render: (row) => row.verification_status || "—" },
+            {
+              key: "download",
+              label: "Download",
+              render: (row) => (row.document_url
+                ? <button className="btn btn-ghost table-action" type="button" onClick={() => downloadFile(row)}>Download</button>
+                : "—"),
+            },
             {
               key: "file",
               label: "File",
@@ -431,7 +460,7 @@ function VehicleForm({ types, onClose, onCreated }) {
           <option value="HIRED">Hired</option>
         </Select>
       </Field>
-      <Field label="Capacity">
+      <Field label="Capacity (ton)">
         <input type="number" min="0" step="0.01" value={form.capacity} onChange={(event) => setForm({ ...form, capacity: event.target.value })} placeholder="16.00" />
       </Field>
       <Field label="Status">
@@ -1194,7 +1223,7 @@ export default function Fleet() {
               { key: "type", label: "Type", render: (row) => row.type_name },
               { key: "make", label: "Make / Model", render: (row) => [row.make, row.model].filter(Boolean).join(" ") || "—" },
               { key: "ownership", label: "Ownership", render: (row) => row.ownership ? String(row.ownership).replaceAll("_", " ") : "—" },
-              { key: "capacity", label: "Capacity", render: (row) => row.capacity || "—" },
+              { key: "capacity", label: "Capacity", render: (row) => (row.capacity != null && row.capacity !== "" ? `${row.capacity} ton` : "—") },
               ...(data?.vehicles?.some((row) => row.availability_status)
                 ? [{ key: "availability", label: "Availability", render: (row) => (row.availability_status ? <StatusPill value={row.availability_status} /> : "—") }]
                 : []),

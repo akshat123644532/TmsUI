@@ -26,6 +26,7 @@ export default function Audit() {
   const isAdmin = isAdminRole(user?.user_type);
   const superAdmin = isSuperAdminRole(user?.user_type);
   const activeCompanyId = company?.id || (!superAdmin ? user?.company_id : null) || null;
+  const activeCompanyName = company?.name || user?.company_name || "";
   const needsCompany = superAdmin && !activeCompanyId;
 
   const { data, loading, error } = useResource(async () => {
@@ -69,7 +70,7 @@ export default function Audit() {
 
       {activeCompanyId ? (
         <div className="tenant-banner">
-          <span className="pill mute">Company #{activeCompanyId}</span>
+          <span className="pill mute">{activeCompanyName || `Company #${activeCompanyId}`}</span>
           {superAdmin ? (
             <p className="muted">
               Switch company from <Link to="/companies">Companies</Link> if you need another tenant.
@@ -90,7 +91,9 @@ export default function Audit() {
         <div className="card-head">
           <h2>
             Audit trails
-            {activeCompanyId ? <span className="count">#{activeCompanyId}</span> : null}
+            {activeCompanyId ? (
+              <span className="count">{activeCompanyName || `#${activeCompanyId}`}</span>
+            ) : null}
             {!needsCompany && data ? <span className="count">{filtered.length}</span> : null}
           </h2>
           {needsCompany ? null : (
