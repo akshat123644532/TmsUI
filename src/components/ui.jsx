@@ -26,20 +26,25 @@ export function Banner({ children }) {
   return <div className="banner">{children}</div>;
 }
 
-export function Modal({ title, onClose, children, wide = false }) {
+export function Modal({ title, onClose, children, wide = false, light = false }) {
   useEffect(() => {
     const onKey = (event) => {
       if (event.key === "Escape") onClose();
     };
 
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [onClose]);
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <div
-        className={`modal${wide ? " wide" : ""}`}
+        className={`modal${wide ? " wide" : ""}${light ? " light-modal" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -78,8 +83,8 @@ export function TextInput(props) {
   return <input {...props} />;
 }
 
-export function Select({ children, ...props }) {
-  return <select {...props}>{children}</select>;
+export function Select({ children, className = "", ...props }) {
+  return <select className={`select-control${className ? ` ${className}` : ""}`} {...props}>{children}</select>;
 }
 
 /** Document upload: pick days → UI calculates expiry_date for the API. */

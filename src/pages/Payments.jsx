@@ -1,8 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, fetchAll } from "../api";
+import { calculatePaymentAmounts } from "../paymentCalculations";
 import {
   Banner,
   DataTable,
+  DetailList,
   Field,
   FormActions,
   FormLegend,
@@ -12,6 +15,7 @@ import {
   SearchField,
   Select,
   StatusNext,
+  StatusPill,
   Tabs,
 } from "../components/ui";
 import {
@@ -30,13 +34,14 @@ import {
 } from "../lib";
 import { useToast } from "../toast";
 
-function PaymentForm({ invoices, onClose, onCreated }) {
-  const payable = invoices.filter((invoice) => !["DRAFT", "CANCELLED"].includes(invoice.status));
+function PaymentForm({ invoices, clients, selectedInvoiceId, onClose, onCreated }) {
+  const payable = invoices.filter((invoice) => ["SENT", "PARTIAL", "OVERDUE"].includes(String(invoice.status).toUpperCase())
+    && num(invoice.balance_amount) > 0);
   const [error, setError] = useState("");
   const [issues, setIssues] = useState({});
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({
-    invoice_id: payable[0] ? String(payable[0].id) : "",
+    invoice_id: String(selectedInvoiceId || payable[0]?.id || ""),
     payment_date: today(),
     gross_amount: "",
     deduction_amount: "",
@@ -49,7 +54,9 @@ function PaymentForm({ invoices, onClose, onCreated }) {
   };
   const selected = payable.find((invoice) => String(invoice.id) === String(form.invoice_id));
   const balance = num(selected?.balance_amount);
-  const net = Math.max(0, num(form.gross_amount) - num(form.deduction_amount));
+  const paymentAmounts = calculatePaymentAmounts(form.gross_amount, form.deduction_amount, balance);
+  const { gross_amount: gross, deduction_amount: deduction, net_received_amount: net } = paymentAmounts;
+  const client = clients.find((row) => String(row.id) === String(selected?.client_id));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -58,12 +65,8 @@ function PaymentForm({ invoices, onClose, onCreated }) {
       ["payment_date", form.payment_date, "Choose a payment date"],
       ["gross_amount", form.gross_amount, "Enter the gross amount"],
     ]);
-    if (!nextIssues.gross_amount && num(form.gross_amount) <= 0) {
-      nextIssues.gross_amount = "Enter an amount greater than 0";
-    }
-    if (!nextIssues.gross_amount && form.invoice_id && num(form.gross_amount) > balance) {
-      nextIssues.gross_amount = `Amount cannot exceed invoice balance (${money(balance)})`;
-    }
+    if (!nextIssues.gross_amount) nextIssues.gross_amount = paymentAmounts.issues.gross_amount || "";
+    nextIssues.deduction_amount = paymentAmounts.issues.deduction_amount || "";
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
@@ -75,10 +78,10 @@ function PaymentForm({ invoices, onClose, onCreated }) {
         body: {
           invoice_id: form.invoice_id,
           payment_date: form.payment_date,
-          gross_amount: num(form.gross_amount),
-          deduction_amount: num(form.deduction_amount),
+          gross_amount: gross,
+          deduction_amount: deduction,
           net_received_amount: net,
-          payment_method: form.payment_method || null,
+          payment_method: form.payment_method,
           reference_no: form.reference_no.trim() || null,
         },
       });
@@ -95,14 +98,25 @@ function PaymentForm({ invoices, onClose, onCreated }) {
       <FormLegend />
       <Field label="Invoice" required error={issues.invoice_id} hint={selected ? `Balance ${money(balance)}` : undefined}>
         <Select value={form.invoice_id} onChange={set("invoice_id")}>
-          <option value="">Select a sent invoice</option>
+          <option value="">Select an eligible invoice</option>
           {payable.map((invoice) => (
             <option key={invoice.id} value={invoice.id}>
-              {invoice.invoice_number} · balance {money(invoice.balance_amount)}
+              {invoice.invoice_number} · {invoice.client_name || invoice.client?.name || ""} · balance {money(invoice.balance_amount)}
             </option>
           ))}
         </Select>
       </Field>
+      {selected ? (
+        <div className="span-2">
+          <DetailList rows={[
+            ["Client", client?.client_name || client?.name || selected.client_name || selected.client?.name],
+            ["Invoice total", money(selected.total_amount)],
+            ["Invoice balance", money(selected.balance_amount)],
+            ["Due date", formatDate(selected.due_date)],
+            ["Status", <StatusPill value={selected.status} />],
+          ]} />
+        </div>
+      ) : null}
       <Field label="Payment date" required error={issues.payment_date}>
         <input type="date" value={form.payment_date} onChange={set("payment_date")} required />
       </Field>
@@ -116,24 +130,35 @@ function PaymentForm({ invoices, onClose, onCreated }) {
           onChange={set("gross_amount")}
         />
       </Field>
-      <Field label="Deduction amount">
-        <input type="number" min="0" step="0.01" value={form.deduction_amount} onChange={set("deduction_amount")} />
+      <Field label="Deduction amount" error={issues.deduction_amount} hint={selected ? `Max ${money(balance)} and gross amount` : undefined}>
+        <input type="number" min="0" max={selected ? Math.min(balance, gross) : undefined} step="0.01" value={form.deduction_amount} onChange={set("deduction_amount")} />
       </Field>
-      <Field label="Net received" hint="computed · net_received_amount">
-        <input value={money(net)} readOnly />
+      <Field label="Net received" hint="Gross amount − deduction · read-only">
+        <input value={money(Math.max(0, net))} readOnly />
       </Field>
-      <Field label="Payment method" hint="nullable in table">
-        <Select value={form.payment_method} onChange={set("payment_method")}>
-          <option value="">None</option>
+      <Field label="Payment method" required>
+        <Select
+          value={form.payment_method}
+          onChange={(event) => {
+            const payment_method = event.target.value;
+            setForm((current) => ({
+              ...current,
+              payment_method,
+              reference_no: payment_method === "CASH" ? "" : current.reference_no,
+            }));
+          }}
+        >
           {PAYMENT_METHODS.map((method) => (
             <option key={method} value={method}>{method.replaceAll("_", " ")}</option>
           ))}
         </Select>
       </Field>
-      <Field label="Reference no">
-        <input value={form.reference_no} onChange={set("reference_no")} />
-      </Field>
-      {payable.length === 0 ? <p className="form-error span-2">Send an invoice before recording a payment.</p> : null}
+      {form.payment_method !== "CASH" ? (
+        <Field label={form.payment_method === "CHEQUE" ? "Cheque number" : "Reference number"} hint="Cheque no. / UTR / transaction reference">
+          <input value={form.reference_no} onChange={set("reference_no")} />
+        </Field>
+      ) : null}
+      {payable.length === 0 ? <p className="form-error span-2">Only SENT, PARTIAL, or OVERDUE invoices with a balance can receive payments.</p> : null}
       {error ? <p className="form-error span-2">{error}</p> : null}
       <FormActions onCancel={onClose} busy={busy || payable.length === 0} submitLabel="Record payment" />
     </form>
@@ -220,26 +245,55 @@ function DeductionForm({ payments, onClose, onCreated }) {
 }
 
 export default function Payments() {
+  const [params, setParams] = useSearchParams();
+  const selectedInvoiceId = params.get("invoice_id");
+  const closePaymentForm = () => {
+    setModal("");
+    if (selectedInvoiceId) {
+      setParams((current) => {
+        const next = new URLSearchParams(current);
+        next.delete("invoice_id");
+        return next;
+      }, { replace: true });
+    }
+  };
   const toast = useToast();
   const [tab, setTab] = useState("payments");
   const [query, setQuery] = useState("");
   const [modal, setModal] = useState("");
   const [actionError, setActionError] = useState("");
+  const [invoiceFilter, setInvoiceFilter] = useState("");
+  const [methodFilter, setMethodFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [detail, setDetail] = useState(null);
   const { data, loading, error, reload } = useResource(async () => {
-    const [payments, deductions, invoices] = await Promise.all([
+    const [payments, deductions, invoices, clients] = await Promise.all([
       fetchAll("/api/invoice-payments", "payments"),
       fetchAll("/api/invoice-payment-deductions", "deductions"),
       fetchAll("/api/invoices", "invoices"),
+      fetchAll("/api/clients", "clients"),
     ]);
     return {
       payments: payments.rows,
       deductions: deductions.rows,
       invoices: invoices.rows,
+      clients: clients.rows,
     };
   }, []);
 
+  useEffect(() => {
+    if (selectedInvoiceId) {
+      setModal("payments");
+    }
+  }, [selectedInvoiceId]);
+
   const invoiceNames = useMemo(
     () => new Map((data?.invoices || []).map((invoice) => [String(invoice.id), invoice.invoice_number])),
+    [data]
+  );
+  const invoiceById = useMemo(
+    () => new Map((data?.invoices || []).map((invoice) => [String(invoice.id), invoice])),
     [data]
   );
 
@@ -253,13 +307,22 @@ export default function Payments() {
       .map((row) => ({ ...row, invoice_number: invoiceNames.get(String(row.invoice_id)) || `#${row.invoice_id}` }))
       .filter((row) => includesQuery(row, query, ["invoice_number", "status", "payment_method", "reference_no"]));
   }, [data, tab, query, invoiceNames]);
-  const pager = usePaged(rows);
+  const filteredRows = useMemo(() => rows.filter((row) => {
+    if (tab === "deductions") return true;
+    const date = String(row.payment_date || "").slice(0, 10);
+    return (!invoiceFilter || String(row.invoice_id) === invoiceFilter)
+      && (!methodFilter || row.payment_method === methodFilter)
+      && (!fromDate || date >= fromDate)
+      && (!toDate || date <= toDate);
+  }), [rows, tab, invoiceFilter, methodFilter, fromDate, toDate]);
+  const pager = usePaged(filteredRows);
 
   const patch = async (row, status) => {
     setActionError("");
     try {
       await api(`/api/invoice-payments/${row.id}/status`, { method: "PATCH", body: { status } });
       toast("Payment updated");
+      setDetail((current) => current ? { ...current, status } : current);
       reload();
     } catch (err) {
       setActionError(err.message);
@@ -268,7 +331,7 @@ export default function Payments() {
 
   return (
     <section>
-      <PageHeader title="Payments" subtitle="Invoice receipts, then TDS or other deductions against each payment.">
+      <PageHeader title="Payments" subtitle="Record and track incoming invoice payments">
         <button className="btn btn-primary" type="button" onClick={() => setModal(tab)}>
           {tab === "deductions" ? "New Deduction" : "New Payment"}
         </button>
@@ -284,10 +347,24 @@ export default function Payments() {
       />
       <article className="card table-card">
         <div className="card-head">
-          <h2>{tab === "deductions" ? "invoice_payment_deductions" : "invoice_payments"}</h2>
+          <h2>{tab === "deductions" ? "Deductions" : "Payments"}</h2>
           <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
         </div>
-        {loading ? <p className="muted pad">Loading...</p> : tab === "deductions" ? (
+        {tab === "payments" ? (
+          <div className="payment-filters">
+            <Select aria-label="Filter by invoice" value={invoiceFilter} onChange={(event) => { setInvoiceFilter(event.target.value); pager.setPage(1); }}>
+              <option value="">All invoices</option>
+              {(data?.invoices || []).map((invoice) => <option key={invoice.id} value={invoice.id}>{invoice.invoice_number}</option>)}
+            </Select>
+            <Select aria-label="Filter by payment method" value={methodFilter} onChange={(event) => { setMethodFilter(event.target.value); pager.setPage(1); }}>
+              <option value="">All methods</option>
+              {PAYMENT_METHODS.map((method) => <option key={method} value={method}>{method.replaceAll("_", " ")}</option>)}
+            </Select>
+            <Field label="From date"><input type="date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); pager.setPage(1); }} /></Field>
+            <Field label="To date"><input type="date" min={fromDate || undefined} value={toDate} onChange={(event) => { setToDate(event.target.value); pager.setPage(1); }} /></Field>
+          </div>
+        ) : null}
+        {loading ? <p className="loading-indicator" role="status">Loading payments...</p> : tab === "deductions" ? (
           <DataTable
             rows={pager.rows}
             empty={query ? "No deductions match this search." : "No payment deductions yet."}
@@ -303,27 +380,17 @@ export default function Payments() {
         ) : (
           <DataTable
             rows={pager.rows}
-            empty={query ? "No payments match this search." : "No payments recorded."}
-            emptyAction={query ? null : { label: "New Payment", onClick: () => setModal("payments") }}
+            empty={query || invoiceFilter || methodFilter || fromDate || toDate ? "No payments match these filters." : "No payments recorded."}
+            emptyAction={query || invoiceFilter || methodFilter || fromDate || toDate ? null : { label: "New Payment", onClick: () => setModal("payments") }}
             columns={[
               { key: "invoice", label: "Invoice", render: (row) => row.invoice_number },
-              { key: "date", label: "Date", render: (row) => formatDate(row.payment_date) },
-              { key: "gross", label: "Gross", align: "right", render: (row) => money(row.gross_amount) },
+              { key: "date", label: "Payment Date", render: (row) => formatDate(row.payment_date) },
+              { key: "gross", label: "Gross Amount", align: "right", render: (row) => money(row.gross_amount) },
               { key: "deduction", label: "Deduction", align: "right", render: (row) => money(row.deduction_amount) },
               { key: "net", label: "Net received", align: "right", render: (row) => money(row.net_received_amount) },
               { key: "method", label: "Method", render: (row) => String(row.payment_method || "—").replaceAll("_", " ") },
-              { key: "ref", label: "Reference", render: (row) => row.reference_no || "—" },
-              {
-                key: "status",
-                label: "Status",
-                render: (row) => (
-                  <StatusNext
-                    value={row.status}
-                    next={NEXT_STATUS.payment[row.status] || []}
-                    onChange={(status) => patch(row, status)}
-                  />
-                ),
-              },
+              { key: "ref", label: "Reference No", render: (row) => row.reference_no || "—" },
+              { key: "actions", label: "", render: (row) => <button className="btn btn-ghost table-action" type="button" onClick={() => setDetail({ ...row, invoice: invoiceById.get(String(row.invoice_id)) })}>View</button> },
             ]}
           />
         )}
@@ -331,13 +398,34 @@ export default function Payments() {
       </article>
 
       {modal === "payments" && data ? (
-        <Modal title="New Payment" onClose={() => setModal("")} wide>
-          <PaymentForm invoices={data.invoices} onClose={() => setModal("")} onCreated={() => { setModal(""); toast("Payment recorded"); reload(); }} />
+        <Modal title="New Payment" onClose={closePaymentForm} wide light>
+          <PaymentForm
+            invoices={data.invoices}
+            clients={data.clients}
+            selectedInvoiceId={selectedInvoiceId}
+            onClose={closePaymentForm}
+            onCreated={() => { closePaymentForm(); toast("Payment recorded; invoice balance refreshed"); reload(); }}
+          />
         </Modal>
       ) : null}
       {modal === "deductions" && data ? (
-        <Modal title="New Deduction" onClose={() => setModal("")}>
+        <Modal title="New Deduction" onClose={() => setModal("")} light>
           <DeductionForm payments={data.payments} onClose={() => setModal("")} onCreated={() => { setModal(""); toast("Deduction added"); reload(); }} />
+        </Modal>
+      ) : null}
+      {detail ? (
+        <Modal title={`Payment · ${detail.invoice_number}`} onClose={() => setDetail(null)} light>
+          <DetailList rows={[
+            ["Invoice", detail.invoice_number],
+            ["Invoice status", detail.invoice?.status],
+            ["Payment status", <StatusNext value={detail.status} next={NEXT_STATUS.payment[detail.status] || []} onChange={(status) => patch(detail, status)} />],
+            ["Payment date", formatDate(detail.payment_date)],
+            ["Gross amount", money(detail.gross_amount)],
+            ["Deduction", money(detail.deduction_amount)],
+            ["Net received", money(detail.net_received_amount)],
+            ["Method", String(detail.payment_method || "—").replaceAll("_", " ")],
+            ["Reference", detail.reference_no],
+          ]} />
         </Modal>
       ) : null}
     </section>
