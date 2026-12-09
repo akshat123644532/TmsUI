@@ -92,6 +92,9 @@ export const endpoints = {
   invoices: "/api/invoices",
   invoice: (id) => `/api/invoices/${id}`,
   invoiceStatus: (id) => `/api/invoices/${id}/status`,
+  invoiceEmail: (id) => `/api/invoices/${id}/email`,
+  invoicePdf: (id) => `/api/invoices/${id}/pdf`,
+  invoicePrint: (id) => `/api/invoices/${id}/print`,
 
   invoicePayments: "/api/invoice-payments",
   invoicePayment: (id) => `/api/invoice-payments/${id}`,

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, fetchAll } from "../api";
 import { endpoints } from "../api/endpoints";
@@ -21,6 +21,7 @@ import {
 } from "../components/ui";
 import { blankIssues, hasIssues, includesQuery, usePaged, useResource, useSearchFocus } from "../lib";
 import { useToast } from "../toast";
+import { useModulePermissions } from "../useModulePermissions";
 
 const GST_STATES = [
   ["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"],
@@ -34,6 +35,7 @@ const GST_STATES = [
   ["34", "Puducherry"], ["35", "Andaman and Nicobar Islands"], ["36", "Telangana"], ["37", "Andhra Pradesh"],
   ["38", "Ladakh"], ["97", "Other Territory"],
 ];
+const TAX_PREFERENCES = ["AUTO", "INTRA_STATE", "INTER_STATE", "EXEMPT"];
 
 const stateName = (code) => GST_STATES.find(([value]) => value === String(code || "").padStart(2, "0"))?.[1] || "";
 const clientName = (row) => row.client_name || row.name || "";
@@ -48,14 +50,33 @@ function ClientForm({ client, onClose, onSaved }) {
     mobile: client?.mobile || "",
     email: client?.email || "",
     address: client?.address || "",
+    billing_address: client?.billing_address || "",
+    contact_person: client?.contact_person || "",
     gst_number: client?.gst_number || "",
     state_code: String(client?.state_code || client?.gst_number?.slice(0, 2) || ""),
     billing_email: client?.billing_email || "",
     payment_terms: client?.payment_terms || "",
+    payment_terms_days: String(client?.payment_terms_days ?? ""),
+    tax_preference: client?.tax_preference || "AUTO",
+    tax_rate: String(client?.tax_rate ?? ""),
+    hsn_sac: client?.hsn_sac || "",
+    email_recipients: Array.isArray(client?.email_recipients)
+      ? client.email_recipients.join(", ")
+      : client?.email_recipients || "",
     status: String(client ? (isClientActive(client) ? 1 : 0) : 1),
   });
   const set = (key) => (event) => {
-    setForm((current) => ({ ...current, [key]: event.target.value }));
+    const value = event.target.value;
+    setForm((current) => {
+      const next = { ...current, [key]: value };
+      if (key === "gst_number") {
+        const previousPrefix = String(current.gst_number || "").slice(0, 2);
+        if (!current.state_code || current.state_code === previousPrefix) {
+          next.state_code = /^\d{2}/.test(value) ? value.slice(0, 2) : "";
+        }
+      }
+      return next;
+    });
     setIssues((current) => ({ ...current, [key]: "" }));
   };
 
@@ -81,8 +102,22 @@ function ClientForm({ client, onClose, onSaved }) {
     if (gst && gst.length !== 15) {
       nextIssues.gst_number = "GSTIN must be 15 characters when set";
     }
-    if (form.state_code.trim() && !/^\d{1,2}$/.test(form.state_code.trim())) {
-      nextIssues.state_code = "Enter a 1–2 digit GST state code";
+    if (form.state_code.trim() && !/^\d{2}$/.test(form.state_code.trim())) {
+      nextIssues.state_code = "Enter the 2-digit GST state code";
+    }
+    if (form.payment_terms_days !== ""
+      && (!/^\d+$/.test(form.payment_terms_days) || Number(form.payment_terms_days) < 0 || Number(form.payment_terms_days) > 3650)) {
+      nextIssues.payment_terms_days = "Enter a whole number from 0 to 3650";
+    }
+    if (!TAX_PREFERENCES.includes(form.tax_preference)) {
+      nextIssues.tax_preference = "Choose a valid tax preference";
+    }
+    if (form.tax_rate !== "" && (!Number.isFinite(Number(form.tax_rate)) || Number(form.tax_rate) < 0 || Number(form.tax_rate) > 100)) {
+      nextIssues.tax_rate = "Tax rate must be between 0 and 100";
+    }
+    const recipients = form.email_recipients.split(",").map((value) => value.trim()).filter(Boolean);
+    if (recipients.some((value) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) {
+      nextIssues.email_recipients = "Enter valid email addresses separated by commas";
     }
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
@@ -98,10 +133,17 @@ function ClientForm({ client, onClose, onSaved }) {
           mobile: mobile || null,
           email: form.email.trim() || null,
           address: form.address.trim() || null,
+          billing_address: form.billing_address.trim() || null,
+          contact_person: form.contact_person.trim() || null,
           gst_number: form.gst_number.trim() || null,
           state_code: stateCode ? stateCode.padStart(2, "0") : null,
           billing_email: form.billing_email.trim() || null,
           payment_terms: form.payment_terms.trim() || null,
+          payment_terms_days: form.payment_terms_days === "" ? null : Number(form.payment_terms_days),
+          tax_preference: form.tax_preference,
+          tax_rate: form.tax_rate === "" ? null : Number(form.tax_rate),
+          hsn_sac: form.hsn_sac.trim() || null,
+          email_recipients: recipients,
           status: Number(form.status),
         },
       });
@@ -128,11 +170,14 @@ function ClientForm({ client, onClose, onSaved }) {
       <Field label="GST number" error={issues.gst_number} hint="15 chars when set">
         <input value={form.gst_number} onChange={set("gst_number")} maxLength={15} />
       </Field>
-      <Field label="GST state code" error={issues.state_code} hint={stateName(form.state_code) || "Enter the 2-digit code; GSTIN prefix is used when blank"}>
-        <input list="gst-state-codes" inputMode="numeric" value={form.state_code} onChange={set("state_code")} placeholder="27" maxLength={2} />
-        <datalist id="gst-state-codes">
-          {GST_STATES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-        </datalist>
+      <Field label="GST state code" error={issues.state_code} hint={stateName(form.state_code) || (form.state_code ? "Unknown state code" : "Auto-detected from GSTIN when blank")}>
+        <Select value={form.state_code} onChange={set("state_code")}>
+          <option value="">Auto from GSTIN</option>
+          {form.state_code && !GST_STATES.some(([code]) => code === form.state_code)
+            ? <option value={form.state_code}>State code {form.state_code}</option>
+            : null}
+          {GST_STATES.map(([code, name]) => <option key={code} value={code}>{code} · {name}</option>)}
+        </Select>
       </Field>
       <Field label="Billing email" error={issues.billing_email}>
         <input type="email" value={form.billing_email} onChange={set("billing_email")} placeholder="accounts@client.com" />
@@ -140,8 +185,31 @@ function ClientForm({ client, onClose, onSaved }) {
       <Field label="Payment terms" hint="e.g. Net 30">
         <input value={form.payment_terms} onChange={set("payment_terms")} placeholder="Net 30" />
       </Field>
+      <Field label="Payment terms (days)" error={issues.payment_terms_days}>
+        <input type="number" min="0" max="3650" step="1" value={form.payment_terms_days} onChange={set("payment_terms_days")} />
+      </Field>
+      <Field label="Contact person">
+        <input value={form.contact_person} onChange={set("contact_person")} />
+      </Field>
       <Field label="Address">
         <input value={form.address} onChange={set("address")} />
+      </Field>
+      <Field label="Billing address">
+        <input value={form.billing_address} onChange={set("billing_address")} />
+      </Field>
+      <Field label="Tax preference" error={issues.tax_preference}>
+        <Select value={form.tax_preference} onChange={set("tax_preference")}>
+          {TAX_PREFERENCES.map((preference) => <option key={preference} value={preference}>{preference.replaceAll("_", " ")}</option>)}
+        </Select>
+      </Field>
+      <Field label="Tax rate (%)" error={issues.tax_rate}>
+        <input type="number" min="0" max="100" step="0.01" value={form.tax_rate} onChange={set("tax_rate")} />
+      </Field>
+      <Field label="Default HSN / SAC">
+        <input value={form.hsn_sac} onChange={set("hsn_sac")} />
+      </Field>
+      <Field label="Email recipients" error={issues.email_recipients} hint="Separate multiple email addresses with commas">
+        <input value={form.email_recipients} onChange={set("email_recipients")} />
       </Field>
       <Field label="Status">
         <Select value={form.status} onChange={set("status")}>
@@ -161,7 +229,10 @@ export default function Clients() {
   const [query, setQuery] = useState(params.get("q") || "");
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState(null);
+  const clientRequestId = useRef(0);
+  const permissions = useModulePermissions("Clients");
   const { data, loading, error, reload } = useResource(async () => {
     const response = await fetchAll("/api/clients", "clients");
     return {
@@ -178,6 +249,24 @@ export default function Clients() {
 
   useEffect(() => setQuery(params.get("q") || ""), [params]);
 
+  const openClient = async (row, edit = false) => {
+    const requestId = clientRequestId.current + 1;
+    clientRequestId.current = requestId;
+    setDetailLoading(true);
+    try {
+      const response = await api(endpoints.client(row.id));
+      const client = response.client || response.data?.client || response.data || response;
+      if (requestId !== clientRequestId.current) return;
+      if (edit) setEditing(client);
+      else setDetail(client);
+    } catch (err) {
+      if (requestId !== clientRequestId.current) return;
+      toast(err.message || "Could not load client");
+    } finally {
+      if (requestId === clientRequestId.current) setDetailLoading(false);
+    }
+  };
+
   const removeClient = async (row) => {
     try {
       await api(endpoints.client(row.id), { method: "DELETE" });
@@ -191,22 +280,26 @@ export default function Clients() {
   return (
     <section>
       <PageHeader title="Clients" subtitle="Manage billing contacts, GST details, and payment terms">
-        <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
-          New Client
-        </button>
+        {permissions.canCreate ? (
+          <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
+            New Client
+          </button>
+        ) : null}
       </PageHeader>
-      <Banner>{error}</Banner>
+      <Banner>{error || permissions.error}</Banner>
       <article className="card table-card">
         <div className="card-head">
           <h2>Clients {data ? <span className="count">{data.total}</span> : null}</h2>
           <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
         </div>
-        {loading ? <p className="loading-indicator" role="status">Loading clients...</p> : (
+        {loading ? <p className="loading-indicator" role="status">Loading clients...</p> : error ? (
+          <p className="form-error pad">Unable to load clients. Check the API error above and retry.</p>
+        ) : (
           <DataTable
             rows={pager.rows}
             highlightId={focus}
             empty={query ? "No clients match this search." : "No clients yet."}
-            emptyAction={query ? null : { label: "New Client", onClick: () => setOpen(true) }}
+            emptyAction={query || !permissions.canCreate ? null : { label: "New Client", onClick: () => setOpen(true) }}
             columns={[
               { key: "name", label: "Client Name", render: (row) => clientName(row) || "—" },
               { key: "mobile", label: "Mobile", render: (row) => row.mobile || "—" },
@@ -218,13 +311,15 @@ export default function Clients() {
                 label: "",
                 render: (row) => (
                   <RowActions>
-                    <ViewButton onClick={() => setDetail(row)} />
-                    <button className="btn btn-ghost table-action" type="button" onClick={() => setEditing(row)}>Edit</button>
-                    <DeleteButton
-                      disabled={!isClientActive(row)}
-                      confirmMessage={`Deactivate ${clientName(row) || "this client"}?`}
-                      onClick={() => removeClient(row)}
-                    />
+                    <ViewButton onClick={() => openClient(row)} />
+                    {permissions.canUpdate ? <button className="btn btn-ghost table-action" type="button" onClick={() => openClient(row, true)}>Edit</button> : null}
+                    {permissions.canDelete ? (
+                      <DeleteButton
+                        disabled={!isClientActive(row)}
+                        confirmMessage={`Deactivate ${clientName(row) || "this client"}?`}
+                        onClick={() => removeClient(row)}
+                      />
+                    ) : null}
                   </RowActions>
                 ),
               },
@@ -233,7 +328,16 @@ export default function Clients() {
         )}
         <Pager page={pager.page} totalPages={pager.totalPages} rangeLabel={pager.rangeLabel} onPage={pager.setPage} />
       </article>
-      {detail ? (
+      {detail || detailLoading ? (
+        detailLoading && !detail ? (
+          <Modal title="Client details" onClose={() => {
+            clientRequestId.current += 1;
+            setDetail(null);
+            setDetailLoading(false);
+          }} light>
+            <p className="loading-indicator" role="status">Loading client details...</p>
+          </Modal>
+        ) : detail ? (
         <Modal title={clientName(detail) || "Client"} onClose={() => setDetail(null)} light>
           <DetailList rows={[
             ["Mobile", detail.mobile],
@@ -242,14 +346,22 @@ export default function Clients() {
             ["State", [detail.state_code || detail.state || detail.gst_number?.slice(0, 2), stateName(detail.state_code || detail.state || detail.gst_number?.slice(0, 2))].filter(Boolean).join(" · ")],
             ["Billing email", detail.billing_email],
             ["Payment terms", detail.payment_terms],
+            ["Payment terms (days)", detail.payment_terms_days],
+            ["Contact person", detail.contact_person],
+            ["Billing address", detail.billing_address],
+            ["Tax preference", detail.tax_preference],
+            ["Tax rate", detail.tax_rate == null ? null : `${detail.tax_rate}%`],
+            ["Default HSN / SAC", detail.hsn_sac],
+            ["Email recipients", Array.isArray(detail.email_recipients) ? detail.email_recipients.join(", ") : detail.email_recipients],
             ["Address", detail.address],
             ["Status", isClientActive(detail) ? "Active" : "Inactive"],
           ]} />
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setDetail(null)}>Close</button>
-            <button type="button" className="btn btn-primary" onClick={() => { setEditing(detail); setDetail(null); }}>Edit client</button>
+            {permissions.canUpdate ? <button type="button" className="btn btn-primary" onClick={() => { setDetail(null); openClient(detail, true); }}>Edit client</button> : null}
           </div>
         </Modal>
+        ) : null
       ) : null}
       {editing ? (
         <Modal title={`Edit ${clientName(editing) || "Client"}`} onClose={() => setEditing(null)} light>

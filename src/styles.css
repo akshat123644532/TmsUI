@@ -1924,6 +1924,56 @@ td .pill {
   color: #242321;
   background: #fff;
   border-color: #e7e5df;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.light-modal .modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e7e5df;
+  background: #fff;
+}
+.light-modal > .form-grid,
+.light-modal > .detail-list,
+.light-modal > .loading-indicator,
+.light-modal > .pad {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+}
+.light-modal > .form-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 12px 18px;
+  border-top: 1px solid #e7e5df;
+  background: #fff;
+}
+.light-modal > .invoice-detail-content,
+.light-modal > .payment-detail-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+}
+.light-modal .form-grid > .form-actions {
+  position: sticky;
+  bottom: -18px;
+  z-index: 2;
+  margin: 4px -18px -18px;
+  padding: 12px 18px;
+  border-top: 1px solid #e7e5df;
+  background: #fff;
 }
 .light-modal .field { color: #3d3b36; }
 .light-modal input,
@@ -1947,6 +1997,76 @@ td .pill {
 .light-modal .line-card { background: #fafaf8; border-color: #e7e5df; }
 .light-modal .detail-list > div { border-color: #e7e5df; }
 .light-modal .detail-list dt { color: #716f68; }
+.light-modal .invoice-line-card {
+  border-color: #e7e5df;
+  background: #fafaf8;
+}
+.light-modal .invoice-line-card legend { color: #716f68; }
+.light-modal .invoice-lines-head .muted { margin: 4px 0 0; font-size: 12px; }
+.light-modal .invoice-detail-content .detail-list,
+.light-modal .payment-detail-content .detail-list { padding: 0; }
+.light-modal .invoice-detail-content .form-actions,
+.light-modal .payment-detail-content .form-actions {
+  position: sticky;
+  bottom: -18px;
+  z-index: 2;
+  margin: 12px -18px -18px;
+  padding: 12px 18px;
+  border-top: 1px solid #e7e5df;
+  background: #fff;
+}
+.invoice-filters {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) repeat(2, minmax(150px, 0.8fr)) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 0 0 12px;
+}
+.invoice-overdue-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.invoice-overdue-filter input { width: auto; }
+.invoice-lines { min-width: 0; }
+.invoice-lines-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.invoice-lines-head h4 { margin: 0; }
+.invoice-line-card {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--line-card);
+}
+.invoice-line-card legend { padding: 0 6px; color: var(--muted); font-weight: 700; }
+.invoice-subtotal {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.invoice-detail-items { margin-top: 12px; }
+.invoice-detail-actions { margin-top: 14px; }
+.invoice-detail-actions .row-actions { justify-content: flex-start; }
+.payment-deduction-row {
+  margin: 10px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.payment-deduction-row .table-action-danger { align-self: end; }
+.align-right { text-align: right; }
 .payment-filters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -3348,4 +3468,47 @@ td .pill {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+@media (max-width: 860px) {
+  .invoice-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .invoice-lines-head {
+    align-items: flex-start;
+  }
+  .invoice-lines-head .btn {
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .modal-backdrop { padding: 8px; }
+  .modal.light-modal {
+    width: 100%;
+    max-height: calc(100dvh - 16px);
+    border-radius: 14px;
+  }
+  .light-modal .modal-head { padding: 12px 14px; }
+  .light-modal > .form-grid,
+  .light-modal > .detail-list,
+  .light-modal > .loading-indicator,
+  .light-modal > .pad,
+  .light-modal > .invoice-detail-content,
+  .light-modal > .payment-detail-content { padding: 14px; }
+  .light-modal .form-grid > .form-actions,
+  .light-modal > .form-actions,
+  .light-modal > .invoice-detail-content .form-actions,
+  .light-modal > .payment-detail-content .form-actions {
+    margin-right: -14px;
+    margin-left: -14px;
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+  .invoice-filters { grid-template-columns: 1fr; }
+  .invoice-lines-head { flex-direction: column; }
+  .invoice-line-card { padding: 10px; }
+  .invoice-line-card > .btn { width: 100%; }
+  .page-head { align-items: stretch; flex-direction: column; }
+  .page-actions { justify-content: flex-start; }
 }

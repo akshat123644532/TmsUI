@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, fetchAll, openApiFile } from "../api";
+import { useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, fetchAll, openApiFile, pickList } from "../api";
 import { endpoints } from "../api/endpoints";
-import { calculateInvoice } from "../invoiceCalculations";
 import {
   Banner,
-  ChipFilter,
   DataTable,
   DetailList,
   Field,
@@ -14,576 +12,772 @@ import {
   Modal,
   PageHeader,
   Pager,
+  RowActions,
   SearchField,
   Select,
   StatusPill,
   ViewButton,
 } from "../components/ui";
-import { blankIssues, formatDate, hasIssues, includesQuery, money, num, today, tripLabel, usePaged, useResource, useSearchFocus } from "../lib";
+import { calculateInvoice } from "../invoiceCalculations";
+import {
+  blankIssues,
+  formatDate,
+  hasIssues,
+  money,
+  today,
+  useResource,
+} from "../lib";
 import { useToast } from "../toast";
+import { useModulePermissions } from "../useModulePermissions";
 
-const DEFAULT_HSN_SAC = "996791";
-const TAX_TYPES = [
-  { type: "CGST", key: "cgst_rate" },
-  { type: "SGST", key: "sgst_rate" },
-  { type: "IGST", key: "igst_rate" },
-];
+const INVOICE_STATUSES = ["DRAFT", "APPROVED", "SENT", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"];
+const TAX_PREFERENCES = ["AUTO", "INTRA_STATE", "INTER_STATE", "EXEMPT"];
+const PAGE_SIZE = 10;
 
-function blankItem(description = "", source = {}) {
+const valueOf = (row, ...keys) => {
+  for (const key of keys) {
+    if (row?.[key] !== undefined && row?.[key] !== null) return row[key];
+  }
+  return "";
+};
+
+const invoiceTotal = (row) => valueOf(row, "total_amount", "total", "grand_total");
+const invoiceBalance = (row) => valueOf(row, "balance_amount", "balance", "outstanding_amount");
+const clientLabel = (row) => row?.client_name || row?.client?.client_name || row?.client?.name || "—";
+const invoiceClientId = (row) => row?.client_id ?? row?.client?.id ?? "";
+const relatedClientId = (row) => row?.client_id ?? row?.client?.id ?? row?.bilty?.client_id ?? "";
+const unwrapInvoice = (response) => response?.invoice || response?.data?.invoice || response?.data || response;
+
+function isOverdue(invoice) {
+  const status = String(invoice.status || "").toUpperCase();
+  const due = String(invoice.due_date || "").slice(0, 10);
+  return ["SENT", "PARTIAL"].includes(status) && Boolean(due) && due < today();
+}
+
+function visibleStatus(invoice) {
+  if (String(invoice.status || "").toUpperCase() === "OVERDUE" || isOverdue(invoice)) return "OVERDUE";
+  return String(invoice.status || "DRAFT").toUpperCase();
+}
+
+function blankItem(item = {}) {
   return {
-    description: source.description || description,
-    hsn_sac: source.hsn_sac || DEFAULT_HSN_SAC,
-    trip_id: source.trip_id || "",
-    bilty_id: source.bilty_id || "",
-    freight: source.freight ?? "",
-    detention: source.detention ?? "",
-    hamali: source.hamali ?? "",
-    other_charges: source.other_charges ?? "",
-    quantity: source.quantity ?? "1",
-    unit_price: source.unit_price ?? "",
-    cgst_rate: source.cgst_rate ?? "",
-    sgst_rate: source.sgst_rate ?? "",
-    igst_rate: source.igst_rate ?? "",
+    trip_id: item.trip_id ? String(item.trip_id) : "",
+    bilty_id: item.bilty_id ? String(item.bilty_id) : "",
+    description: item.description || "",
+    hsn_sac: item.hsn_sac || "",
+    consignor_invoice_number: item.consignor_invoice_number || "",
+    consignor_invoice_date: String(item.consignor_invoice_date || "").slice(0, 10),
+    consignor_name: item.consignor_name || "",
+    from_location: item.from_location || "",
+    destination: item.destination || "",
+    vehicle_type: item.vehicle_type || "",
+    vehicle_number: item.vehicle_number || "",
+    gr_lr_number: item.gr_lr_number || "",
+    reporting_date: String(item.reporting_date || "").slice(0, 10),
+    delivery_date: String(item.delivery_date || "").slice(0, 10),
+    quantity: String(item.quantity ?? 1),
+    freight: String(item.freight ?? ""),
+    detention: String(item.detention ?? ""),
+    hamali: String(item.hamali ?? ""),
+    other_charges: String(item.other_charges ?? ""),
+    touchpoint_charges: String(item.touchpoint_charges ?? ""),
   };
 }
 
-function InvoiceForm({ clients, trips, bilties, invoice, onClose, onSaved }) {
-  const [error, setError] = useState("");
-  const [issues, setIssues] = useState({});
-  const [busy, setBusy] = useState(false);
-  const [header, setHeader] = useState({
-    client_id: String(invoice?.client_id || ""),
+function blankInvoice(invoice) {
+  return {
+    client_id: String(invoiceClientId(invoice) || ""),
     invoice_number: invoice?.invoice_number || "",
-    invoice_date: String(invoice?.invoice_date || today()).slice(0, 10),
+    invoice_date: String(invoice?.invoice_date || "").slice(0, 10),
     due_date: String(invoice?.due_date || "").slice(0, 10),
-    cgst_rate: invoice?.cgst_rate ?? invoice?.taxes?.find((tax) => tax.tax_type === "CGST")?.tax_rate ?? "",
-    sgst_rate: invoice?.sgst_rate ?? invoice?.taxes?.find((tax) => tax.tax_type === "SGST")?.tax_rate ?? "",
-    igst_rate: invoice?.igst_rate ?? invoice?.taxes?.find((tax) => tax.tax_type === "IGST")?.tax_rate ?? "",
-    deduction_amount: invoice?.deduction_amount ?? "",
-  });
-  const [items, setItems] = useState(
-    invoice?.items?.length ? invoice.items.map((item) => blankItem("", item)) : [blankItem("Freight")]
-  );
+    service_description: invoice?.service_description || "",
+    hsn_sac: invoice?.hsn_sac || "",
+    payment_terms: invoice?.payment_terms || "",
+    tax_preference: invoice?.tax_preference || "AUTO",
+    tax_rate: String(invoice?.tax_rate ?? ""),
+    deduction_amount: String(invoice?.deduction_amount ?? ""),
+    items: Array.isArray(invoice?.items) && invoice.items.length
+      ? invoice.items.map(blankItem)
+      : [blankItem()],
+  };
+}
 
-  const calculated = calculateInvoice(items, header, num(invoice?.paid_amount || invoice?.amount_paid));
-  const {
-    items: itemRows,
-    subtotal,
-    taxes,
-    tax_amount: taxAmount,
-    deduction_amount: deductionAmount,
-    total_amount: total,
-    balance_amount: balance,
-    cgst_amount,
-    sgst_amount,
-    igst_amount,
-  } = calculated;
-  const lineTaxTotals = { cgst_amount, sgst_amount, igst_amount };
+function numberOrNull(value) {
+  if (value === "" || value === null || value === undefined) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function InvoiceForm({ invoice, clients, trips, bilties, onClose, onSaved }) {
+  const toast = useToast();
+  const [form, setForm] = useState(() => blankInvoice(invoice));
+  const [issues, setIssues] = useState({});
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const selectedClient = clients.find((client) => String(client.id) === String(form.client_id));
+  const calculations = calculateInvoice(form.items);
+  const existingTripIds = new Set((invoice?.items || []).map((item) => String(item.trip_id || "")).filter(Boolean));
+  const existingBiltyIds = new Set((invoice?.items || []).map((item) => String(item.bilty_id || "")).filter(Boolean));
+
+  const availableTrips = useMemo(() => trips.filter((trip) => {
+    const clientId = relatedClientId(trip);
+    const existingInvoiceLink = String(form.client_id) === String(invoiceClientId(invoice))
+      && existingTripIds.has(String(trip.id));
+    return existingInvoiceLink || Boolean(form.client_id && clientId && String(clientId) === String(form.client_id));
+  }), [trips, form.client_id, invoice, existingTripIds]);
+  const availableBilties = useMemo(() => bilties.filter((bilty) => {
+    const clientId = relatedClientId(bilty);
+    const existingInvoiceLink = String(form.client_id) === String(invoiceClientId(invoice))
+      && existingBiltyIds.has(String(bilty.id));
+    return existingInvoiceLink || Boolean(form.client_id && clientId && String(clientId) === String(form.client_id));
+  }), [bilties, form.client_id, invoice, existingBiltyIds]);
+
+  const setField = (key) => (event) => {
+    const value = event.target.value;
+    setForm((current) => ({ ...current, [key]: value }));
+    setIssues((current) => ({ ...current, [key]: "" }));
+  };
+
+  const setItemField = (index, key, value) => {
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => itemIndex === index
+        ? { ...item, [key]: value }
+        : item),
+    }));
+    setIssues((current) => ({ ...current, [`item_${index}`]: "" }));
+  };
+
+  const selectTrip = (index, tripId) => {
+    const trip = availableTrips.find((row) => String(row.id) === String(tripId));
+    setForm((current) => ({
+      ...current,
+      items: current.items.map((item, itemIndex) => itemIndex === index
+        ? {
+          ...item,
+          trip_id: tripId,
+          bilty_id: "",
+          from_location: trip?.source || item.from_location,
+          destination: trip?.destination || item.destination,
+          vehicle_number: trip?.vehicle_number || trip?.vehicle?.registration_no || item.vehicle_number,
+          vehicle_type: trip?.vehicle_type || trip?.vehicle?.vehicle_type || item.vehicle_type,
+          gr_lr_number: trip?.gr_lr_number || trip?.bilty_number || item.gr_lr_number,
+        }
+        : item),
+    }));
+    setIssues((current) => ({ ...current, [`item_${index}`]: "" }));
+  };
+
+  const setClient = (event) => {
+    const clientId = event.target.value;
+    const client = clients.find((row) => String(row.id) === String(clientId));
+    setForm((current) => ({
+      ...current,
+      client_id: clientId,
+      payment_terms: client?.payment_terms || "",
+      tax_preference: client?.tax_preference || "AUTO",
+      tax_rate: client?.tax_rate == null ? "" : String(client.tax_rate),
+      items: current.items.map((item) => ({ ...item, trip_id: "", bilty_id: "" })),
+    }));
+    setIssues((current) => ({ ...current, client_id: "", items: "" }));
+  };
 
   const submit = async (event) => {
     event.preventDefault();
     const nextIssues = blankIssues([
-      ["client_id", header.client_id, "Select a client"],
-      ["invoice_number", header.invoice_number, "Enter an invoice number"],
-      ["invoice_date", header.invoice_date, "Choose an invoice date"],
-      ["due_date", header.due_date, "Choose a due date"],
+      ["client_id", form.client_id, "Select a client"],
+      ["invoice_number", form.invoice_number, "Enter the invoice number"],
+      ["invoice_date", form.invoice_date, "Choose the invoice date"],
+      ["due_date", form.due_date, "Choose the due date"],
     ]);
-    if (header.due_date && header.invoice_date && header.due_date <= header.invoice_date) {
-      nextIssues.due_date = "Due date must be after invoice date";
+    if (form.invoice_date && form.due_date && form.due_date < form.invoice_date) {
+      nextIssues.due_date = "Due date must be on or after the invoice date";
     }
-    const hasLine = itemRows.some((item) => String(item.description || "").trim() && item.taxable_amount > 0);
-    if (!hasLine) nextIssues.items = "Add at least one line with a description and positive taxable amount";
-    if (deductionAmount < 0 || deductionAmount > subtotal + taxAmount) {
-      nextIssues.deduction_amount = "Deduction must be between zero and the invoice total";
+    if (form.tax_rate !== "" && (!Number.isFinite(Number(form.tax_rate)) || Number(form.tax_rate) < 0 || Number(form.tax_rate) > 100)) {
+      nextIssues.tax_rate = "Tax rate must be between 0 and 100";
     }
-    if ([header.cgst_rate, header.sgst_rate, header.igst_rate].some((rate) => num(rate) < 0)
-      || items.some((item) => [
-        item.freight, item.detention, item.hamali, item.other_charges, item.quantity, item.unit_price,
-        item.cgst_rate, item.sgst_rate, item.igst_rate,
-      ].some((amount) => amount !== "" && num(amount) < 0))) {
-      nextIssues.items = "Amounts and tax rates cannot be negative";
+    if (form.deduction_amount !== "" && (!Number.isFinite(Number(form.deduction_amount)) || Number(form.deduction_amount) < 0)) {
+      nextIssues.deduction_amount = "Enter a non-negative deduction amount";
     }
+
+    const enteredItems = form.items.filter((item) => (
+      item.trip_id || item.bilty_id || item.description.trim()
+      || ["freight", "detention", "hamali", "other_charges", "touchpoint_charges"]
+        .some((key) => item[key] !== "")
+    ));
+    if (!enteredItems.length) {
+      nextIssues.items = "Add at least one linked trip or bilty line item";
+    }
+    const linkedTransport = new Set();
+    form.items.forEach((item, index) => {
+      const hasAnyValue = item.trip_id || item.bilty_id || item.description.trim()
+        || ["freight", "detention", "hamali", "other_charges", "touchpoint_charges"]
+          .some((key) => item[key] !== "");
+      if (hasAnyValue && !item.trip_id && !item.bilty_id) {
+        nextIssues[`item_${index}`] = "Select a trip or bilty for this item";
+      } else if (hasAnyValue && !item.description.trim()) {
+        nextIssues[`item_${index}`] = "Enter an item description";
+      }
+      const transportKey = item.trip_id ? `trip:${item.trip_id}` : item.bilty_id ? `bilty:${item.bilty_id}` : "";
+      if (transportKey && linkedTransport.has(transportKey)) {
+        nextIssues[`item_${index}`] = "This trip or bilty is already listed on the invoice";
+      } else if (transportKey) {
+        linkedTransport.add(transportKey);
+      }
+      for (const key of ["freight", "detention", "hamali", "other_charges", "touchpoint_charges", "quantity"]) {
+        if (item[key] !== "" && (!Number.isFinite(Number(item[key])) || Number(item[key]) < 0)) {
+          nextIssues[`item_${index}_${key}`] = "Enter a valid non-negative amount";
+        }
+      }
+    });
+
     setIssues(nextIssues);
     if (hasIssues(nextIssues)) return;
 
+    const linkedItems = form.items.filter((item) => item.trip_id || item.bilty_id);
+    const calculatedItems = calculateInvoice(linkedItems).items;
+    const body = {
+      client_id: numberOrNull(form.client_id) ?? form.client_id,
+      invoice_number: form.invoice_number.trim(),
+      invoice_date: form.invoice_date,
+      due_date: form.due_date,
+      status: "DRAFT",
+      service_description: form.service_description.trim() || null,
+      hsn_sac: form.hsn_sac.trim() || null,
+      payment_terms: form.payment_terms.trim() || null,
+      tax_preference: form.tax_preference,
+      tax_rate: numberOrNull(form.tax_rate),
+      deduction_amount: numberOrNull(form.deduction_amount) ?? 0,
+      items: calculatedItems.map((item) => ({
+        trip_id: item.trip_id ? numberOrNull(item.trip_id) ?? item.trip_id : null,
+        bilty_id: item.bilty_id ? numberOrNull(item.bilty_id) ?? item.bilty_id : null,
+        description: item.description.trim(),
+        hsn_sac: item.hsn_sac.trim() || null,
+        consignor_invoice_number: item.consignor_invoice_number.trim() || null,
+        consignor_invoice_date: item.consignor_invoice_date || null,
+        consignor_name: item.consignor_name.trim() || null,
+        from_location: item.from_location.trim() || null,
+        destination: item.destination.trim() || null,
+        vehicle_type: item.vehicle_type.trim() || null,
+        vehicle_number: item.vehicle_number.trim() || null,
+        gr_lr_number: item.gr_lr_number.trim() || null,
+        reporting_date: item.reporting_date || null,
+        delivery_date: item.delivery_date || null,
+        quantity: numberOrNull(item.quantity) ?? 1,
+        freight: numberOrNull(item.freight) ?? 0,
+        detention: numberOrNull(item.detention) ?? 0,
+        hamali: numberOrNull(item.hamali) ?? 0,
+        other_charges: numberOrNull(item.other_charges) ?? 0,
+        touchpoint_charges: numberOrNull(item.touchpoint_charges) ?? 0,
+        item_total: item.item_total,
+      })),
+    };
+
     setBusy(true);
     setError("");
-
     try {
       await api(invoice ? endpoints.invoice(invoice.id) : endpoints.invoices, {
         method: invoice ? "PUT" : "POST",
-        body: {
-          client_id: header.client_id,
-          invoice_number: header.invoice_number.trim(),
-          invoice_date: header.invoice_date,
-          due_date: header.due_date,
-          status: invoice?.status || "DRAFT",
-          subtotal,
-          taxable_amount: subtotal,
-          tax_amount: taxAmount,
-          cgst_rate: num(header.cgst_rate),
-          cgst_amount: lineTaxTotals.cgst_amount,
-          sgst_rate: num(header.sgst_rate),
-          sgst_amount: lineTaxTotals.sgst_amount,
-          igst_rate: num(header.igst_rate),
-          igst_amount: lineTaxTotals.igst_amount,
-          total_amount: total,
-          paid_amount: num(invoice?.paid_amount || invoice?.amount_paid),
-          balance_amount: balance,
-          taxes,
-          deduction_amount: deductionAmount,
-          items: itemRows.filter((item) => String(item.description || "").trim() && item.taxable_amount > 0).map((item) => {
-            const freight = num(item.freight);
-            const detention = num(item.detention);
-            const hamali = num(item.hamali);
-            const other_charges = num(item.other_charges);
-            return {
-              description: item.description || null,
-              hsn_sac: item.hsn_sac.trim() || DEFAULT_HSN_SAC,
-              trip_id: item.trip_id || null,
-              bilty_id: item.bilty_id || null,
-              freight,
-              detention,
-              hamali,
-              other_charges,
-              quantity: num(item.quantity || 1),
-              unit_price: item.unit_price === "" ? null : num(item.unit_price),
-              tax_rate: item.cgst_rate !== "" || item.sgst_rate !== "" || item.igst_rate !== ""
-                ? num(item.cgst_rate) + num(item.sgst_rate) + num(item.igst_rate)
-                : num(header.cgst_rate) + num(header.sgst_rate) + num(header.igst_rate),
-              taxable_amount: item.taxable_amount,
-              cgst_rate: item.cgst_rate,
-              cgst_amount: item.cgst_amount,
-              sgst_rate: item.sgst_rate,
-              sgst_amount: item.sgst_amount,
-              igst_rate: item.igst_rate,
-              igst_amount: item.igst_amount,
-              line_total: item.line_total,
-            };
-          }),
-        },
+        body,
       });
+      toast(invoice ? "Invoice updated as draft" : "Invoice created as draft");
       onSaved();
-    } catch (err) {
-      setError(err.message);
+    } catch (requestError) {
+      setError(requestError.message);
     } finally {
       setBusy(false);
     }
   };
 
-  const updateItem = (index, key, value) => {
-    setItems((current) => current.map((item, itemIndex) => (
-      itemIndex === index ? { ...item, [key]: value } : item
-    )));
-  };
-
   return (
-    <form onSubmit={submit} className="stack" noValidate>
+    <form onSubmit={submit} className="form-grid invoice-form" noValidate>
       <FormLegend />
-      <div className="form-grid">
-        <Field label="Client" required error={issues.client_id}>
-          <Select
-            value={header.client_id}
-            onChange={(event) => {
-              setHeader({ ...header, client_id: event.target.value });
-              setIssues((current) => ({ ...current, client_id: "" }));
-            }}
-          >
-            <option value="">Select client</option>
-            {clients.map((client) => (
-              <option key={client.id} value={client.id}>{client.client_name || client.name}</option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Invoice number" required error={issues.invoice_number}>
-          <input
-            value={header.invoice_number}
-            onChange={(event) => {
-              setHeader({ ...header, invoice_number: event.target.value });
-              setIssues((current) => ({ ...current, invoice_number: "" }));
-            }}
-            placeholder="INV-1001"
-          />
-        </Field>
-        <Field label="Status">
-          <input readOnly value={invoice?.status || "DRAFT"} />
-        </Field>
-        <Field label="Invoice date" required error={issues.invoice_date}>
-          <input
-            type="date"
-            value={header.invoice_date}
-            onChange={(event) => {
-              setHeader({ ...header, invoice_date: event.target.value });
-              setIssues((current) => ({ ...current, invoice_date: "" }));
-            }}
-          />
-        </Field>
-        <Field label="Due date" required error={issues.due_date} hint="Must be after invoice date">
-          <input
-            type="date"
-            value={header.due_date}
-            min={header.invoice_date || undefined}
-            onChange={(event) => {
-              setHeader({ ...header, due_date: event.target.value });
-              setIssues((current) => ({ ...current, due_date: "" }));
-            }}
-          />
-        </Field>
-        {TAX_TYPES.map(({ type, key }) => (
-          <Field key={key} label={`${type} rate (%)`} hint={`${type} amount ${money(lineTaxTotals[key.replace("_rate", "_amount")])}`}>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={header[key]}
-              onChange={(event) => setHeader({ ...header, [key]: event.target.value })}
-              placeholder="0"
-            />
-          </Field>
-        ))}
-        {TAX_TYPES.map(({ type, key }) => (
-          <Field key={`${key}-amount`} label={`${type} amount`}>
-            <input readOnly value={money(lineTaxTotals[key.replace("_rate", "_amount")])} />
-          </Field>
-        ))}
-        <Field label="Tax amount" hint="CGST + SGST + IGST · auto">
-          <input readOnly value={money(taxAmount)} />
-        </Field>
-        <Field label="Deduction amount" error={issues.deduction_amount} hint="Optional invoice deduction">
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={header.deduction_amount}
-            onChange={(event) => setHeader({ ...header, deduction_amount: event.target.value })}
-          />
-        </Field>
-      </div>
-      <p className="form-hint">Due date must be after invoice date; new invoices start in DRAFT.</p>
-      {issues.items ? <p className="form-error span-2">{issues.items}</p> : null}
-      {items.map((item, index) => (
-        <div className="line-card" key={index}>
-          <div className="form-grid">
-            <Field label="Description" required>
-              <input value={item.description} onChange={(event) => updateItem(index, "description", event.target.value)} />
-            </Field>
-            <Field label="HSN / SAC" hint="Default 996791 (goods transport)">
-              <input value={item.hsn_sac} onChange={(event) => updateItem(index, "hsn_sac", event.target.value)} />
-            </Field>
-            <Field label="Freight">
-              <input type="number" min="0" step="0.01" value={item.freight} onChange={(event) => updateItem(index, "freight", event.target.value)} />
-            </Field>
-            <Field label="Quantity">
-              <input type="number" min="0" step="0.01" value={item.quantity} onChange={(event) => updateItem(index, "quantity", event.target.value)} />
-            </Field>
-            <Field label="Unit price">
-              <input type="number" min="0" step="0.01" value={item.unit_price} onChange={(event) => updateItem(index, "unit_price", event.target.value)} />
-            </Field>
-            <Field label="Detention">
-              <input type="number" min="0" step="0.01" value={item.detention} onChange={(event) => updateItem(index, "detention", event.target.value)} />
-            </Field>
-            <Field label="Hamali">
-              <input type="number" min="0" step="0.01" value={item.hamali} onChange={(event) => updateItem(index, "hamali", event.target.value)} />
-            </Field>
-            <Field label="Other charges">
-              <input type="number" min="0" step="0.01" value={item.other_charges} onChange={(event) => updateItem(index, "other_charges", event.target.value)} />
-            </Field>
-            <Field label="Trip">
-              <Select value={item.trip_id} onChange={(event) => updateItem(index, "trip_id", event.target.value)}>
-                <option value="">None</option>
-                {trips.map((trip) => (
-                  <option key={trip.id} value={trip.id}>{trip.source} → {trip.destination}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Bilty">
-              <Select value={item.bilty_id} onChange={(event) => updateItem(index, "bilty_id", event.target.value)}>
-                <option value="">None</option>
-                {bilties.map((bilty) => (
-                  <option key={bilty.id} value={bilty.id}>{bilty.bilty_number}</option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="Taxable amount" hint="auto">
-              <input readOnly value={money(itemRows[index].taxable_amount)} />
-            </Field>
-            {TAX_TYPES.map(({ type, key }) => (
-              <Field key={key} label={`${type} rate (%)`}>
-                <input type="number" min="0" step="0.01" value={item[key]} placeholder={header[key] || "0"} onChange={(event) => updateItem(index, key, event.target.value)} />
-              </Field>
-            ))}
-            <Field label="Tax rate" hint="Auto · CGST + SGST + IGST">
-              <input readOnly value={itemRows[index].tax_rate} />
-            </Field>
-            <Field label="Line total" hint="Taxable + line tax · auto">
-              <input readOnly value={money(itemRows[index].line_total)} />
-            </Field>
-          </div>
-          {items.length > 1 ? <button className="btn btn-ghost table-action" type="button" onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}>Remove line</button> : null}
-        </div>
-      ))}
+      <Field label="Client" required error={issues.client_id}>
+        <Select value={form.client_id} onChange={setClient} autoFocus>
+          <option value="">Select a client</option>
+          {clients.map((client) => (
+            <option key={client.id} value={client.id}>{client.client_name || client.name}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Invoice number" required error={issues.invoice_number}>
+        <input value={form.invoice_number} onChange={setField("invoice_number")} />
+      </Field>
+      <Field label="Invoice date" required error={issues.invoice_date}>
+        <input type="date" value={form.invoice_date} onChange={setField("invoice_date")} />
+      </Field>
+      <Field label="Due date" required error={issues.due_date}>
+        <input type="date" min={form.invoice_date || undefined} value={form.due_date} onChange={setField("due_date")} />
+      </Field>
+      <Field label="Tax preference">
+        <Select value={form.tax_preference} onChange={setField("tax_preference")}>
+          {TAX_PREFERENCES.map((preference) => (
+            <option key={preference} value={preference}>{preference.replaceAll("_", " ")}</option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Tax rate (%)" error={issues.tax_rate} hint="Final tax is calculated by the backend">
+        <input type="number" min="0" max="100" step="0.01" value={form.tax_rate} onChange={setField("tax_rate")} />
+      </Field>
+      <Field label="Deduction amount" error={issues.deduction_amount}>
+        <input type="number" min="0" step="0.01" value={form.deduction_amount} onChange={setField("deduction_amount")} />
+      </Field>
+      <Field label="Payment terms">
+        <input value={form.payment_terms} onChange={setField("payment_terms")} placeholder={selectedClient?.payment_terms || "e.g. Net 30"} />
+      </Field>
+      <Field label="HSN / SAC">
+        <input value={form.hsn_sac} onChange={setField("hsn_sac")} />
+      </Field>
+      <Field label="Service description">
+        <input value={form.service_description} onChange={setField("service_description")} />
+      </Field>
 
-      <button
-        className="btn btn-ghost"
-        type="button"
-        onClick={() => setItems((current) => [...current, blankItem()])}
-      >
-        Add line
-      </button>
-      <p className="total-line">
-        Subtotal {money(subtotal)} · CGST {money(lineTaxTotals.cgst_amount)} · SGST {money(lineTaxTotals.sgst_amount)} · IGST {money(lineTaxTotals.igst_amount)} · tax {money(taxAmount)} · deduction {money(deductionAmount)} · total {money(total)} · balance {money(balance)}
-      </p>
-      {error ? <p className="form-error">{error}</p> : null}
-      <FormActions onCancel={onClose} busy={busy} submitLabel={invoice ? "Save changes" : "Create invoice"} />
+      <section className="invoice-lines span-2" aria-label="Invoice line items">
+        <div className="invoice-lines-head">
+          <div>
+            <h4>Line items</h4>
+            <p className="muted">Each item must link to a trip or bilty. Tax and invoice totals are finalized by the backend.</p>
+          </div>
+          <button className="btn btn-ghost" type="button" onClick={() => setForm((current) => ({ ...current, items: [...current.items, blankItem()] }))}>
+            Add line item
+          </button>
+        </div>
+        {issues.items ? <p className="form-error">{issues.items}</p> : null}
+        {form.items.map((item, index) => {
+          const itemTotal = calculations.items[index]?.item_total || 0;
+          return (
+            <fieldset className="invoice-line-card" key={`invoice-line-${index}`}>
+              <legend>Item {index + 1}</legend>
+              <div className="form-grid">
+                <Field label="Trip">
+                  <Select
+                    value={item.trip_id}
+                    onChange={(event) => selectTrip(index, event.target.value)}
+                    disabled={!form.client_id}
+                  >
+                    <option value="">Select trip (optional if bilty selected)</option>
+                    {availableTrips.map((trip) => (
+                      <option key={trip.id} value={trip.id}>
+                        {trip.trip_number || trip.trip_no || `Trip #${trip.id}`} · {trip.source || "?"} → {trip.destination || "?"}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Bilty">
+                  <Select
+                    value={item.bilty_id}
+                    onChange={(event) => setItemField(index, "bilty_id", event.target.value)}
+                    disabled={!form.client_id || Boolean(item.trip_id)}
+                  >
+                    <option value="">Select bilty (optional if trip selected)</option>
+                    {availableBilties.map((bilty) => (
+                      <option key={bilty.id} value={bilty.id}>
+                        {bilty.bilty_number || bilty.gr_lr_number || `Bilty #${bilty.id}`}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Description" required error={issues[`item_${index}`]}>
+                  <input value={item.description} onChange={(event) => setItemField(index, "description", event.target.value)} />
+                </Field>
+                <Field label="HSN / SAC">
+                  <input value={item.hsn_sac} onChange={(event) => setItemField(index, "hsn_sac", event.target.value)} />
+                </Field>
+                <Field label="Freight" error={issues[`item_${index}_freight`]}>
+                  <input type="number" min="0" step="0.01" value={item.freight} onChange={(event) => setItemField(index, "freight", event.target.value)} />
+                </Field>
+                <Field label="Detention" error={issues[`item_${index}_detention`]}>
+                  <input type="number" min="0" step="0.01" value={item.detention} onChange={(event) => setItemField(index, "detention", event.target.value)} />
+                </Field>
+                <Field label="Hamali" error={issues[`item_${index}_hamali`]}>
+                  <input type="number" min="0" step="0.01" value={item.hamali} onChange={(event) => setItemField(index, "hamali", event.target.value)} />
+                </Field>
+                <Field label="Other charges" error={issues[`item_${index}_other_charges`]}>
+                  <input type="number" min="0" step="0.01" value={item.other_charges} onChange={(event) => setItemField(index, "other_charges", event.target.value)} />
+                </Field>
+                <Field label="Touchpoint charges" error={issues[`item_${index}_touchpoint_charges`]}>
+                  <input type="number" min="0" step="0.01" value={item.touchpoint_charges} onChange={(event) => setItemField(index, "touchpoint_charges", event.target.value)} />
+                </Field>
+                <Field label="Quantity" error={issues[`item_${index}_quantity`]}>
+                  <input type="number" min="0" step="0.01" value={item.quantity} onChange={(event) => setItemField(index, "quantity", event.target.value)} />
+                </Field>
+                <Field label="Item total" hint="Freight + detention + hamali + other + touchpoint">
+                  <input readOnly value={money(itemTotal)} className="readonly-input" />
+                </Field>
+                <Field label="Consignor name">
+                  <input value={item.consignor_name} onChange={(event) => setItemField(index, "consignor_name", event.target.value)} />
+                </Field>
+                <Field label="Consignor invoice number">
+                  <input value={item.consignor_invoice_number} onChange={(event) => setItemField(index, "consignor_invoice_number", event.target.value)} />
+                </Field>
+                <Field label="Consignor invoice date">
+                  <input type="date" value={item.consignor_invoice_date} onChange={(event) => setItemField(index, "consignor_invoice_date", event.target.value)} />
+                </Field>
+                <Field label="From location">
+                  <input value={item.from_location} onChange={(event) => setItemField(index, "from_location", event.target.value)} />
+                </Field>
+                <Field label="Destination">
+                  <input value={item.destination} onChange={(event) => setItemField(index, "destination", event.target.value)} />
+                </Field>
+                <Field label="Vehicle type">
+                  <input value={item.vehicle_type} onChange={(event) => setItemField(index, "vehicle_type", event.target.value)} />
+                </Field>
+                <Field label="Vehicle number">
+                  <input value={item.vehicle_number} onChange={(event) => setItemField(index, "vehicle_number", event.target.value)} />
+                </Field>
+                <Field label="GR / LR number">
+                  <input value={item.gr_lr_number} onChange={(event) => setItemField(index, "gr_lr_number", event.target.value)} />
+                </Field>
+                <Field label="Reporting date">
+                  <input type="date" value={item.reporting_date} onChange={(event) => setItemField(index, "reporting_date", event.target.value)} />
+                </Field>
+                <Field label="Delivery date">
+                  <input type="date" value={item.delivery_date} onChange={(event) => setItemField(index, "delivery_date", event.target.value)} />
+                </Field>
+              </div>
+              {form.items.length > 1 ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost table-action-danger"
+                  onClick={() => setForm((current) => ({ ...current, items: current.items.filter((_, itemIndex) => itemIndex !== index) }))}
+                >
+                  Remove item
+                </button>
+              ) : null}
+            </fieldset>
+          );
+        })}
+        <div className="invoice-subtotal">
+          <span>Line subtotal</span>
+          <strong>{money(calculations.subtotal)}</strong>
+        </div>
+      </section>
+      {error ? <p className="form-error span-2">{error}</p> : null}
+      <FormActions onCancel={onClose} busy={busy} submitLabel={invoice ? "Save draft" : "Create draft"} />
     </form>
   );
 }
 
+function getPagination(response, page, count) {
+  const pagination = response?.pagination || response?.meta || {};
+  const total = Number(pagination.total ?? pagination.total_records ?? response?.total ?? count);
+  const totalPages = Number(pagination.total_pages ?? pagination.totalPages ?? pagination.pages ?? response?.total_pages
+    ?? Math.ceil(total / PAGE_SIZE));
+  return {
+    total,
+    totalPages: Math.max(1, Number.isFinite(totalPages) ? totalPages : 1),
+    page: Number(pagination.page ?? page) || page,
+  };
+}
+
 export default function Invoices() {
-  const [params] = useSearchParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const [query, setQuery] = useState(params.get("q") || "");
-  const [modal, setModal] = useState("");
-  const [status, setStatus] = useState("");
+  const permissions = useModulePermissions("Invoices");
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const [modalInvoice, setModalInvoice] = useState(null);
+  const [editorLoading, setEditorLoading] = useState(false);
   const [detail, setDetail] = useState(null);
-  const [editing, setEditing] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [actionError, setActionError] = useState("");
-  const { data, loading, error, reload } = useResource(async () => {
-    const [invoices, clients, trips, bilties] = await Promise.all([
-      fetchAll("/api/invoices", "invoices"),
-      fetchAll("/api/clients", "clients"),
-      fetchAll("/api/trips", "trips"),
-      fetchAll("/api/bilties", "bilties"),
+  const invoiceRequestId = useRef(0);
+
+  const { data: references, loading: referencesLoading, error: referencesError } = useResource(async () => {
+    const [clients, trips, bilties] = await Promise.all([
+      fetchAll(endpoints.clients, "clients"),
+      fetchAll(endpoints.trips, "trips"),
+      fetchAll(endpoints.bilties, "bilties"),
     ]);
-    return {
-      invoices: invoices.rows,
-      clients: clients.rows,
-      trips: trips.rows,
-      bilties: bilties.rows,
-      total: invoices.total,
-    };
+    return { clients: clients.rows, trips: trips.rows, bilties: bilties.rows };
   }, []);
 
-  const names = useMemo(
-    () => new Map((data?.clients || []).map((client) => [String(client.id), client.client_name || client.name])),
-    [data]
-  );
-  const filtered = useMemo(() => {
-    const rows = (data?.invoices || []).map((invoice) => ({
-      ...invoice,
-      status: String(invoice.status || "DRAFT").toUpperCase(),
-      client_name: names.get(String(invoice.client_id)) || invoice.client?.name || "—",
-    }));
-    return rows.filter((row) => (
-      (!status || String(row.status) === status)
-      && includesQuery(row, query, ["invoice_number", "status", "client_name"])
-    ));
-  }, [data, names, query, status]);
-  const pager = usePaged(filtered);
-  const focus = useSearchFocus(params, filtered, pager.setPage);
+  const { data, loading, error, reload } = useResource(async () => {
+    const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
+    if (query.trim()) params.set("search", query.trim());
+    if (statusFilter) params.set("status", statusFilter);
+    if (fromDate) params.set("from", fromDate);
+    if (toDate) params.set("to", toDate);
+    if (overdueOnly) params.set("overdue", "true");
+    const response = await api(`${endpoints.invoices}?${params.toString()}`);
+    const rows = pickList(response, "invoices");
+    return { rows, ...getPagination(response, page, rows.length) };
+  }, [page, query, statusFilter, fromDate, toDate, overdueOnly]);
 
-  useEffect(() => setQuery(params.get("q") || ""), [params]);
+  const clients = references?.clients || [];
+  const trips = references?.trips || [];
+  const bilties = references?.bilties || [];
+  const rows = useMemo(() => (data?.rows || []).map((invoice) => ({
+    ...invoice,
+    display_status: visibleStatus(invoice),
+    display_client: clientLabel(invoice) !== "—"
+      ? clientLabel(invoice)
+      : clients.find((client) => String(client.id) === String(invoiceClientId(invoice)))?.name || "—",
+  })), [data, clients]);
 
-  const changeStatus = async (invoice, status) => {
+  const fetchInvoice = async (id) => unwrapInvoice(await api(endpoints.invoice(id)));
+  const openInvoice = async (row, openEditor = false) => {
+    const requestId = invoiceRequestId.current + 1;
+    invoiceRequestId.current = requestId;
     setActionError("");
+    setDetail(null);
+    setDetailLoading(!openEditor);
+    setEditorLoading(openEditor);
+    if (!openEditor) setDetail({ ...row, _loading: true });
     try {
-      await api(endpoints.invoiceStatus(invoice.id), { method: "PATCH", body: { status } });
-      toast(status === "SENT" ? "Invoice sent" : "Invoice cancelled");
-      reload();
-    } catch (err) {
-      setActionError(err.message);
-    }
-  };
-
-  const loadInvoice = async (row) => {
-    try {
-      const response = await api(endpoints.invoice(row.id));
-      const result = response.invoice || response.data?.invoice || response.data || response;
-      return { ...row, ...result, items: result.items || [] };
-    } catch (err) {
-      setActionError(err.message || "Could not load invoice details");
-      return null;
-    }
-  };
-
-  const openInvoice = async (row) => {
-    setActionError("");
-    const invoice = await loadInvoice(row);
-    if (invoice) setDetail(invoice);
-  };
-
-  const editInvoice = async (row) => {
-    setActionError("");
-    const invoice = await loadInvoice(row);
-    if (invoice) {
-      setEditing(invoice);
-      setModal("edit");
-    }
-  };
-
-  const downloadInvoicePdf = async (invoice) => {
-    if (invoice.pdf_url || invoice.file_url) {
-      try {
-        await openApiFile(invoice.pdf_url || invoice.file_url);
-      } catch (err) {
-        setActionError(err.message || "Could not open invoice PDF");
+      const invoice = await fetchInvoice(row.id);
+      if (requestId !== invoiceRequestId.current) return;
+      if (openEditor) setModalInvoice(invoice);
+      else setDetail(invoice);
+    } catch (requestError) {
+      if (requestId !== invoiceRequestId.current) return;
+      setDetail(null);
+      setActionError(requestError.message);
+      toast(requestError.message);
+    } finally {
+      if (requestId === invoiceRequestId.current) {
+        setDetailLoading(false);
+        setEditorLoading(false);
       }
-      return;
     }
-    window.print();
   };
+
+  const refreshInvoice = async (id) => {
+    const invoice = await fetchInvoice(id);
+    setDetail((current) => current && String(current.id) === String(id) ? invoice : current);
+    reload();
+    return invoice;
+  };
+
+  const runStatusAction = async (invoice, status) => {
+    setActionError("");
+    try {
+      await api(endpoints.invoiceStatus(invoice.id), {
+        method: "PATCH",
+        body: { status },
+      });
+      toast(status === "APPROVED" ? "Invoice approved" : "Invoice cancelled");
+      await refreshInvoice(invoice.id);
+    } catch (requestError) {
+      setActionError(requestError.message);
+      toast(requestError.message);
+    }
+  };
+
+  const approveInvoice = (invoice) => {
+    if (!permissions.canApprove || String(invoice.status).toUpperCase() !== "DRAFT") return;
+    if (window.confirm("Approve this invoice? Approved invoices cannot be edited.")) {
+      runStatusAction(invoice, "APPROVED");
+    }
+  };
+
+  const cancelInvoice = (invoice) => {
+    const status = visibleStatus(invoice);
+    if (!permissions.canDelete || ["PAID", "CANCELLED"].includes(status)) return;
+    if (window.confirm("Cancel this invoice? This action cannot be undone.")) {
+      runStatusAction(invoice, "CANCELLED");
+    }
+  };
+
+  const sendEmail = async (invoice) => {
+    const status = String(invoice.status || "").toUpperCase();
+    if (!["APPROVED", "SENT"].includes(status)) return;
+    setActionError("");
+    try {
+      await api(endpoints.invoiceEmail(invoice.id), { method: "POST", body: {} });
+      toast("Invoice email sent");
+      await refreshInvoice(invoice.id);
+    } catch (requestError) {
+      setActionError(requestError.message);
+      toast(requestError.message);
+    }
+  };
+
+  const openDocument = async (invoice, kind) => {
+    setActionError("");
+    try {
+      await openApiFile(kind === "pdf" ? endpoints.invoicePdf(invoice.id) : endpoints.invoicePrint(invoice.id));
+    } catch (requestError) {
+      setActionError(requestError.message);
+      toast(requestError.message);
+    }
+  };
+
+  const recordPayment = (invoice) => {
+    navigate(`/payments?invoice_id=${encodeURIComponent(invoice.id)}`);
+  };
+
+  const renderActions = (invoice) => {
+    const status = visibleStatus(invoice);
+    const actions = [<ViewButton key="view" onClick={() => openInvoice(invoice)} />];
+    if (status === "DRAFT" && permissions.canUpdate) {
+      actions.push(<button key="edit" className="btn btn-ghost table-action" type="button" onClick={() => openInvoice(invoice, true)}>Edit</button>);
+    }
+    if (status === "DRAFT" && permissions.canApprove) {
+      actions.push(<button key="approve" className="btn btn-primary table-action" type="button" onClick={() => approveInvoice(invoice)}>Approve</button>);
+    }
+    if (["APPROVED", "SENT"].includes(String(invoice.status).toUpperCase())) {
+      actions.push(<button key="email" className="btn btn-ghost table-action" type="button" onClick={() => sendEmail(invoice)}>Send Email</button>);
+    }
+    if (["SENT", "PARTIAL"].includes(String(invoice.status).toUpperCase()) && Number(invoiceBalance(invoice)) > 0) {
+      actions.push(<button key="payment" className="btn btn-ghost table-action" type="button" onClick={() => recordPayment(invoice)}>Record Payment</button>);
+    }
+    if (status !== "CANCELLED") {
+      actions.push(<button key="print" className="btn btn-ghost table-action" type="button" onClick={() => openDocument(invoice, "print")}>Print</button>);
+      actions.push(<button key="pdf" className="btn btn-ghost table-action" type="button" onClick={() => openDocument(invoice, "pdf")}>View PDF</button>);
+    }
+    if (!["PAID", "CANCELLED"].includes(status) && permissions.canDelete) {
+      actions.push(<button key="cancel" className="btn btn-ghost table-action table-action-danger" type="button" onClick={() => cancelInvoice(invoice)}>Cancel Invoice</button>);
+    }
+    return <RowActions>{actions}</RowActions>;
+  };
+
+  const rangeLabel = data?.total
+    ? `${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, data.total)} of ${data.total}`
+    : "0 records";
 
   return (
     <section>
-      <PageHeader title="Invoices" subtitle="Create, send, and track client invoices">
-        <button className="btn btn-primary" type="button" onClick={() => setModal("invoice")}>New Invoice</button>
+      <PageHeader title="Invoices" subtitle="Create, approve, send, and track client invoices">
+        {permissions.canCreate ? (
+          <button className="btn btn-primary" type="button" onClick={() => setModalInvoice({ mode: "new" })}>
+            New Invoice
+          </button>
+        ) : null}
       </PageHeader>
-      <Banner>{error || actionError}</Banner>
+      <Banner>{error || actionError || permissions.error || referencesError}</Banner>
       <article className="card table-card">
         <div className="card-head">
-          <h2>Invoices {data ? <span className="count">{filtered.length}</span> : null}</h2>
-          <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
+          <h2>Invoices</h2>
+          <SearchField value={query} onChange={(value) => { setPage(1); setQuery(value); }} placeholder="Search invoice or client..." />
         </div>
-        <ChipFilter options={["DRAFT", "SENT", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"]} value={status} onChange={(value) => { setStatus(value); pager.setPage(1); }} />
-        {loading ? <p className="loading-indicator" role="status">Loading invoices...</p> : (
+        <div className="invoice-filters">
+          <Field label="Status">
+            <Select value={statusFilter} onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}>
+              <option value="">All statuses</option>
+              {INVOICE_STATUSES.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
+            </Select>
+          </Field>
+          <Field label="From date">
+            <input type="date" value={fromDate} onChange={(event) => { setPage(1); setFromDate(event.target.value); }} />
+          </Field>
+          <Field label="To date">
+            <input type="date" min={fromDate || undefined} value={toDate} onChange={(event) => { setPage(1); setToDate(event.target.value); }} />
+          </Field>
+          <label className="invoice-overdue-filter">
+            <input type="checkbox" checked={overdueOnly} onChange={(event) => { setPage(1); setOverdueOnly(event.target.checked); }} />
+            <span>Overdue only</span>
+          </label>
+        </div>
+        {loading || referencesLoading ? <p className="loading-indicator" role="status">Loading invoices...</p> : error ? (
+          <p className="form-error pad">Unable to load invoices. Check the API error above and retry.</p>
+        ) : (
           <DataTable
-            rows={pager.rows}
-            highlightId={focus}
-            empty={query || status ? "No invoices match this search." : "No invoices yet."}
-            emptyAction={query || status ? null : { label: "New Invoice", onClick: () => setModal("invoice") }}
+            rows={rows}
+            empty={query || statusFilter || fromDate || toDate || overdueOnly ? "No invoices match these filters." : "No invoices have been created."}
+            emptyAction={!query && !statusFilter && !fromDate && !toDate && !overdueOnly && permissions.canCreate
+              ? { label: "New Invoice", onClick: () => setModalInvoice({ mode: "new" }) }
+              : null}
             columns={[
-              { key: "no", label: "Invoice Number", render: (row) => row.invoice_number },
-              { key: "client", label: "Client", render: (row) => row.client_name },
-              { key: "date", label: "Invoice Date", render: (row) => formatDate(row.invoice_date) },
-              { key: "due", label: "Due Date", render: (row) => formatDate(row.due_date) },
-              { key: "total", label: "Total", align: "right", render: (row) => money(row.total_amount) },
-              { key: "balance", label: "Balance", align: "right", render: (row) => money(row.balance_amount) },
-              {
-                key: "status",
-                label: "Status",
-                render: (row) => <StatusPill value={row.status} />,
-              },
-              {
-                key: "actions",
-                label: "",
-                render: (row) => (
-                  <div className="row-actions">
-                    <ViewButton onClick={() => openInvoice(row)} />
-                    {row.status === "DRAFT" ? <button className="btn btn-ghost table-action" type="button" onClick={() => editInvoice(row)}>Edit</button> : null}
-                    {row.status === "DRAFT" ? <button className="btn btn-ghost table-action" type="button" onClick={() => changeStatus(row, "SENT")}>Send</button> : null}
-                    {!["CANCELLED", "PAID"].includes(row.status) ? (
-                      <button className="btn btn-ghost table-action table-action-danger" type="button" onClick={() => {
-                        if (window.confirm(`Cancel invoice ${row.invoice_number}?`)) changeStatus(row, "CANCELLED");
-                      }}>Cancel</button>
-                    ) : null}
-                  </div>
-                ),
-              },
+              { key: "invoice_number", label: "Invoice Number", render: (row) => row.invoice_number || `#${row.id}` },
+              { key: "client", label: "Client", render: (row) => row.display_client },
+              { key: "invoice_date", label: "Invoice Date", render: (row) => formatDate(row.invoice_date) },
+              { key: "due_date", label: "Due Date", render: (row) => formatDate(row.due_date) },
+              { key: "total", label: "Total", align: "right", render: (row) => money(invoiceTotal(row)) },
+              { key: "balance", label: "Balance", align: "right", render: (row) => money(invoiceBalance(row)) },
+              { key: "status", label: "Status", render: (row) => <StatusPill value={row.display_status} /> },
+              { key: "actions", label: "Actions", render: renderActions },
             ]}
           />
         )}
-        <Pager page={pager.page} totalPages={pager.totalPages} rangeLabel={pager.rangeLabel} onPage={pager.setPage} />
+        {!loading && data ? (
+          <Pager page={Math.min(page, data.totalPages)} totalPages={data.totalPages} rangeLabel={rangeLabel} onPage={setPage} />
+        ) : null}
       </article>
 
-      {detail ? (
-        <Modal title={detail.invoice_number || "Invoice"} onClose={() => setDetail(null)} wide light>
-          <div className="invoice-print">
-            <h1>{detail.invoice_number || "Invoice"}</h1>
-            <p>{names.get(String(detail.client_id)) || detail.client_name || "Client"}</p>
-          <DetailList rows={[
-            ["Date", formatDate(detail.invoice_date)],
-            ["Due date", detail.due_date ? formatDate(detail.due_date) : null],
-            ["Status", detail.status],
-            ["Subtotal", money(detail.subtotal ?? detail.taxable_amount)],
-            ["Tax", money(detail.tax_amount)],
-            ...(detail.taxes || []).map((tax) => [`${tax.tax_type} @ ${tax.tax_rate}%`, money(tax.tax_amount)]),
-            ["Deduction", money(detail.deduction_amount)],
-            ["Total", money(detail.total_amount)],
-            ["Balance", money(detail.balance_amount)],
-          ]} />
-          {(detail.items || []).length ? (
-            <div className="invoice-lines-wrap">
-              <table className="line-table">
-                <thead>
-                  <tr>
-                    <th>Description</th>
-                    <th>HSN / SAC</th>
-                    <th>Trip</th>
-                    <th>Bilty</th>
-                    <th>Quantity</th>
-                    <th>Unit price</th>
-                    <th>Freight</th>
-                    <th>Detention</th>
-                    <th>Hamali</th>
-                    <th>Other charges</th>
-                    <th>Taxable</th>
-                    <th>Tax</th>
-                    <th>Line total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.items.map((item) => (
-                    <tr key={item.id || `${item.trip_id}-${item.description}`}>
-                      <td>{item.description || "—"}</td>
-                      <td>{item.hsn_sac || "—"}</td>
-                      <td>{item.trip_id ? tripLabel((data?.trips || []).find((trip) => String(trip.id) === String(item.trip_id))) : "—"}</td>
-                      <td>{(data?.bilties || []).find((bilty) => String(bilty.id) === String(item.bilty_id))?.bilty_number || item.bilty_id || "—"}</td>
-                      <td>{item.quantity ?? "—"}</td>
-                      <td>{money(item.unit_price)}</td>
-                      <td>{money(item.freight)}</td>
-                      <td>{money(item.detention)}</td>
-                      <td>{money(item.hamali)}</td>
-                      <td>{money(item.other_charges)}</td>
-                      <td>{money(item.taxable_amount ?? item.item_total)}</td>
-                      <td>{money(num(item.cgst_amount) + num(item.sgst_amount) + num(item.igst_amount))}</td>
-                      <td>{money(item.line_total ?? num(item.taxable_amount ?? item.item_total) + num(item.cgst_amount) + num(item.sgst_amount) + num(item.igst_amount))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <p className="muted">No line items on this invoice.</p>}
-          </div>
-          <div className="form-actions no-print">
-            {detail.status === "DRAFT" ? <button className="btn btn-ghost" type="button" onClick={() => { setDetail(null); editInvoice(detail); }}>Edit</button> : null}
-            {detail.status !== "CANCELLED" ? <button className="btn btn-ghost" type="button" onClick={() => downloadInvoicePdf(detail)}>Print / Save PDF</button> : null}
-            {["SENT", "PARTIAL", "OVERDUE"].includes(detail.status) ? <button className="btn btn-primary" type="button" onClick={() => navigate(`/payments?invoice_id=${encodeURIComponent(detail.id)}`)}>Record payment</button> : null}
-            <button className="btn btn-ghost" type="button" onClick={() => setDetail(null)}>Close</button>
-          </div>
+      {modalInvoice || editorLoading ? (
+        <Modal
+          title={editorLoading ? "Loading draft invoice..." : modalInvoice.mode === "new" ? "New Invoice" : `Edit Draft · ${modalInvoice.invoice_number || ""}`}
+          onClose={() => {
+            invoiceRequestId.current += 1;
+            setModalInvoice(null);
+            setEditorLoading(false);
+          }}
+          wide
+          light
+        >
+          {editorLoading ? <p className="loading-indicator" role="status">Loading invoice details...</p> : referencesLoading ? <p className="loading-indicator" role="status">Loading clients and transport records...</p> : referencesError ? (
+            <p className="form-error pad">{referencesError}</p>
+          ) : !clients.length ? (
+            <p className="muted pad">Add a client before creating an invoice.</p>
+          ) : (
+            <InvoiceForm
+              key={modalInvoice.id || "new-invoice"}
+              invoice={modalInvoice.mode === "new" ? null : modalInvoice}
+              clients={clients}
+              trips={trips}
+              bilties={bilties}
+              onClose={() => setModalInvoice(null)}
+              onSaved={() => { setModalInvoice(null); setPage(1); reload(); }}
+            />
+          )}
         </Modal>
       ) : null}
 
-      {modal === "invoice" && data ? (
-        <Modal title="New Invoice" onClose={() => setModal("")} wide light>
-          <InvoiceForm
-            clients={data.clients}
-            trips={data.trips}
-            bilties={data.bilties}
-            onClose={() => setModal("")}
-            onSaved={() => {
-              setModal("");
-              toast("Invoice created");
-              reload();
-            }}
-          />
-        </Modal>
-      ) : null}
-      {modal === "edit" && data && editing ? (
-        <Modal title={`Edit ${editing.invoice_number}`} onClose={() => { setModal(""); setEditing(null); }} wide light>
-          <InvoiceForm
-            invoice={editing}
-            clients={data.clients}
-            trips={data.trips}
-            bilties={data.bilties}
-            onClose={() => { setModal(""); setEditing(null); }}
-            onSaved={() => {
-              setModal("");
-              setEditing(null);
-              toast("Invoice updated");
-              reload();
-            }}
-          />
+      {detail || detailLoading ? (
+        <Modal
+          title={`Invoice · ${detail?.invoice_number || ""}`}
+          onClose={() => {
+            invoiceRequestId.current += 1;
+            setDetail(null);
+            setDetailLoading(false);
+          }}
+          wide
+          light
+        >
+          {detailLoading || detail?._loading ? <p className="loading-indicator" role="status">Loading invoice details...</p> : detail ? (
+            <div className="invoice-detail-content">
+              {actionError ? <p className="form-error pad">{actionError}</p> : null}
+              <DetailList rows={[
+                ["Client", clientLabel(detail) !== "—" ? clientLabel(detail) : clients.find((client) => String(client.id) === String(invoiceClientId(detail)))?.name],
+                ["Invoice number", detail.invoice_number],
+                ["Invoice date", formatDate(detail.invoice_date)],
+                ["Due date", formatDate(detail.due_date)],
+                ["Status", <StatusPill value={visibleStatus(detail)} />],
+                ["Subtotal", money(valueOf(detail, "subtotal", "subtotal_amount"))],
+                ["Tax amount", money(valueOf(detail, "tax_amount", "total_tax"))],
+                ["Deduction", money(detail.deduction_amount)],
+                ["Total", money(invoiceTotal(detail))],
+                ["Paid amount", money(valueOf(detail, "paid_amount", "amount_paid"))],
+                ["Balance", money(invoiceBalance(detail))],
+                ["Payment terms", detail.payment_terms],
+                ["Tax preference", detail.tax_preference],
+                ["Service description", detail.service_description],
+              ]} />
+              {Array.isArray(detail.items) && detail.items.length ? (
+                <div className="table-wrap invoice-detail-items">
+                  <table>
+                    <thead><tr><th>Description</th><th>Trip / Bilty</th><th>Charges</th><th className="align-right">Item total</th></tr></thead>
+                    <tbody>
+                      {detail.items.map((item, index) => (
+                        <tr key={item.id || `${item.trip_id || item.bilty_id}-${index}`}>
+                          <td>{item.description || "—"}</td>
+                          <td>{item.trip_id ? `Trip #${item.trip_id}` : `Bilty #${item.bilty_id}`}</td>
+                          <td>{[item.freight, item.detention, item.hamali, item.other_charges, item.touchpoint_charges].filter((value) => Number(value) > 0).map((value) => money(value)).join(" · ") || "—"}</td>
+                          <td className="align-right">{money(item.item_total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
+              <div className="invoice-detail-actions">{renderActions(detail)}</div>
+            </div>
+          ) : null}
         </Modal>
       ) : null}
     </section>
