@@ -157,13 +157,46 @@ export async function openApiFile(url) {
   }
 
   const path = url.startsWith("http") ? new URL(url).pathname + new URL(url).search : url;
-  const headers = {};
-  if (getToken()) headers.Authorization = `Bearer ${getToken()}`;
-  const activeCompany = getActiveCompany();
-  if (activeCompany?.id) headers["X-Company-Id"] = String(activeCompany.id);
+  const request = async () => {
+    const headers = {};
+    if (getToken()) headers.Authorization = `Bearer ${getToken()}`;
+    const activeCompany = getActiveCompany();
+    if (activeCompany?.id) headers["X-Company-Id"] = String(activeCompany.id);
+    try {
+      return await fetch(`${BASE}${path}`, { headers });
+    } catch {
+      const target = BASE || "https://tms-t8ln.onrender.com";
+      throw new Error(`Unable to reach the TMS API at ${target}. The Render service may be waking up — retry in 30s.`);
+    }
+  };
 
-  const res = await fetch(`${BASE}${path}`, { headers });
-  if (!res.ok) throw new Error("Could not open file");
+  let res = await request();
+  if (res.status === 401 && getToken() && getToken() !== DEMO_TOKEN) {
+    try {
+      if (!refreshPromise) {
+        refreshPromise = refreshSession().finally(() => {
+          refreshPromise = null;
+        });
+      }
+      await refreshPromise;
+      res = await request();
+    } catch (error) {
+      clearSession();
+      if (!window.location.pathname.startsWith("/login")) window.location.assign("/login");
+      throw error;
+    }
+  }
+  const contentType = res.headers.get("content-type") || "";
+  if (!res.ok || contentType.toLowerCase().includes("json")) {
+    const data = await res.json().catch(() => null);
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.message || `Request failed (${res.status})`);
+    }
+    const fileUrl = data?.file_url || data?.url || data?.pdf_url
+      || data?.data?.file_url || data?.data?.url || data?.data?.pdf_url;
+    if (fileUrl) return openApiFile(fileUrl);
+    throw new Error(data?.message || "The API did not return a document file");
+  }
   const blob = await res.blob();
   const objectUrl = URL.createObjectURL(blob);
   window.open(objectUrl, "_blank", "noopener,noreferrer");
