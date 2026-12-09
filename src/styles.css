@@ -260,6 +260,58 @@ td select {
 
 td select { padding: 8px 10px; background: var(--input); }
 
+.select-control {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 40px 10px 14px;
+  color: var(--text);
+  background-color: var(--input);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239a9aa3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.select-control:hover:not(:disabled) {
+  border-color: rgba(240, 180, 41, 0.55);
+}
+
+.select-control:focus-visible {
+  outline: none;
+  border-color: rgba(240, 180, 41, 0.8);
+  box-shadow: 0 0 0 3px rgba(240, 180, 41, 0.14);
+}
+
+.select-control:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.select-control option {
+  color: var(--text);
+  background: var(--popover);
+  padding: 8px 12px;
+}
+
+[data-theme="light"] .select-control {
+  background-color: #fff;
+}
+
+.light-modal .select-control {
+  color: #242321;
+  background-color: #fff;
+}
+
+.light-modal .select-control option {
+  color: #242321;
+  background: #fff;
+}
+
 .search-wrap input:focus,
 .table-search input:focus,
 .field input:focus,
@@ -1868,6 +1920,63 @@ td .pill {
 .modal.wide { width: min(920px, 100%); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .modal-head h3 { margin: 0; font-size: 18px; }
+.modal.light-modal {
+  color: #242321;
+  background: #fff;
+  border-color: #e7e5df;
+}
+.light-modal .field { color: #3d3b36; }
+.light-modal input,
+.light-modal select,
+.light-modal textarea {
+  color: #242321;
+  background: #fff;
+  border-color: #d9d7d0;
+}
+.light-modal input:read-only { background: #f5f5f2; }
+.light-modal .btn-ghost {
+  color: #494741;
+  background: #f2f2ef;
+  border-color: #dfded8;
+}
+.light-modal .form-error,
+.light-modal .field-error { color: #a32929; }
+.light-modal .form-hint,
+.light-modal .field-hint,
+.light-modal .muted { color: #716f68; }
+.light-modal .line-card { background: #fafaf8; border-color: #e7e5df; }
+.light-modal .detail-list > div { border-color: #e7e5df; }
+.light-modal .detail-list dt { color: #716f68; }
+.payment-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+  padding: 12px 0;
+}
+.payment-filters > select { min-width: 0; }
+.loading-indicator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  color: var(--muted);
+}
+.loading-indicator::before {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line);
+  border-top-color: var(--gold);
+  border-radius: 50%;
+  content: "";
+  animation: tms-spin 0.75s linear infinite;
+}
+@keyframes tms-spin { to { transform: rotate(360deg); } }
+.invoice-print { color: inherit; }
+.invoice-print h1 { margin: 0 0 4px; font-size: 24px; }
+.invoice-print > p { margin: 0 0 12px; color: var(--muted); }
+.invoice-lines-wrap { overflow-x: auto; }
+.invoice-lines-wrap .line-table { min-width: 900px; }
 
 .bilty-form {
   display: flex;
@@ -1889,12 +1998,6 @@ td .pill {
 .bilty-reserve-result p {
   margin: 6px 0 0;
   font-weight: 700;
-}
-
-.bilty-sequence {
-  margin-top: 8px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
 }
 
 .bilty-reserve-actions {
@@ -2759,6 +2862,7 @@ td .pill {
   .page-head, .footer, .card-head { flex-direction: column; align-items: flex-start; }
   .user-chip small, .user-chip strong { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
   .form-grid, .list-grid { grid-template-columns: 1fr; }
+  .payment-filters { grid-template-columns: 1fr 1fr; }
   .kpi-value { font-size: 28px; }
   .page-title { font-size: 28px; }
   .company-chip { display: none; }
@@ -2918,6 +3022,21 @@ td .pill {
 
 @media print {
   body * { visibility: hidden; }
+  .invoice-print,
+  .invoice-print * { visibility: visible; }
+  .invoice-print {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    background: #fff;
+    color: #000;
+  }
+  .invoice-print .detail-list dt { color: #555; }
+  .invoice-print .detail-list > div { border-color: #ddd; }
+  .invoice-print .line-table { color: #000; }
+  .invoice-print .line-table th { background: #f2f2f2; color: #333; }
+  .invoice-lines-wrap { overflow: visible; }
+  .invoice-lines-wrap .line-table { min-width: 0; }
   .bilty-print,
   .bilty-print * { visibility: visible; }
   .bilty-print {

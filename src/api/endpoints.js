@@ -51,7 +51,6 @@ export const endpoints = {
   biltyCopySettings: "/api/bilties/copy-settings",
   biltyReserve: "/api/bilties/reserve",
   biltyReserveRange: "/api/bilties/reserve-range",
-  biltySequence: "/api/bilties/sequence",
   biltyPrepareForm: "/api/bilties/prepare-form",
   trips: "/api/trips",
   trip: (id) => `/api/trips/${id}`,

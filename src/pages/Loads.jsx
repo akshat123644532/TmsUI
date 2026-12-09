@@ -34,7 +34,7 @@ import {
 import { useToast } from "../toast";
 
 const STATUSES = BILTY_STATUSES;
-const MAX_RANGE = 100;
+const MAX_RANGE = 200;
 const READONLY_STATUSES = new Set(["CONFIRMED", "USED", "COMPLETED", "CANCELLED"]);
 
 const COPY_TYPES = ["CONSIGNOR", "CONSIGNEE", "DRIVER", "TRANSPORT"];
@@ -664,35 +664,20 @@ export function ShipmentForm({
 }
 
 function ReserveForm({ onClose, onReserved }) {
-  const { user } = useAuth();
-  const admin = ["SUPER_ADMIN", "COMPANY_ADMIN"].includes(String(user?.user_type || "").toUpperCase());
   const [biltyDate, setBiltyDate] = useState(todayIso());
   const [count, setCount] = useState("10");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [lastNumbers, setLastNumbers] = useState([]);
-  const [sequence, setSequence] = useState({ prefix: "", next_number: "" });
-  const [seqBusy, setSeqBusy] = useState(false);
-
-  useEffect(() => {
-    if (!admin) return;
-    api(endpoints.biltySequence)
-      .then((data) => {
-        const row = data.sequence || data;
-        setSequence({
-          prefix: row.prefix || "",
-          next_number: row.next_number != null ? String(row.next_number) : "",
-        });
-      })
-      .catch(() => {});
-  }, [admin]);
 
   const reserveNext = async () => {
     setBusy(true);
     setError("");
     try {
-      const body = biltyDate ? { bilty_date: biltyDate } : {};
-      const data = await api(endpoints.biltyReserve, { method: "POST", body });
+      const data = await api(endpoints.biltyReserve, {
+        method: "POST",
+        body: { bilty_date: biltyDate },
+      });
       const bilty = extractBilty(data, data);
       const number = bilty.bilty_number || data.bilty_number || data.reserved?.[0];
       setLastNumbers(number ? [number] : []);
@@ -719,7 +704,7 @@ function ReserveForm({ onClose, onReserved }) {
     try {
       const data = await api(endpoints.biltyReserveRange, {
         method: "POST",
-        body: { count: n, bilty_date: biltyDate || undefined },
+        body: { count: n, bilty_date: biltyDate },
       });
       const numbers = (data.reserved || data.bilties || [])
         .map((row) => (typeof row === "string" ? row : row.bilty_number))
@@ -735,31 +720,11 @@ function ReserveForm({ onClose, onReserved }) {
     }
   };
 
-  const saveSequence = async (event) => {
-    event.preventDefault();
-    setSeqBusy(true);
-    setError("");
-    try {
-      await api(endpoints.biltySequence, {
-        method: "PUT",
-        body: {
-          prefix: sequence.prefix.trim(),
-          next_number: sequence.next_number === "" ? undefined : Number(sequence.next_number),
-        },
-      });
-      onReserved("Sequence updated");
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSeqBusy(false);
-    }
-  };
-
   return (
     <div className="bilty-reserve stack">
       <p className="muted">Reserve numbers only — fill LR details after opening a reserved bilty.</p>
       <div className="form-grid">
-        <Field label="Bilty date" hint="Optional for reserve next">
+        <Field label="Bilty date">
           <input type="date" value={biltyDate} onChange={(event) => setBiltyDate(event.target.value)} />
         </Field>
         <Field label="Range count" hint={`Up to ${MAX_RANGE}`}>
@@ -786,31 +751,6 @@ function ReserveForm({ onClose, onReserved }) {
           <strong>Reserved</strong>
           <p>{lastNumbers.join(", ")}</p>
         </div>
-      ) : null}
-
-      {admin ? (
-        <form onSubmit={saveSequence} className="bilty-sequence form-grid">
-          <p className="span-2 muted">Admin sequence · prefix / next number</p>
-          <Field label="Prefix">
-            <input
-              value={sequence.prefix}
-              onChange={(event) => setSequence((current) => ({ ...current, prefix: event.target.value }))}
-              placeholder="BL-"
-            />
-          </Field>
-          <Field label="Next number">
-            <input
-              value={sequence.next_number}
-              onChange={(event) => setSequence((current) => ({ ...current, next_number: event.target.value }))}
-              inputMode="numeric"
-            />
-          </Field>
-          <div className="span-2 form-actions">
-            <button className="btn btn-ghost" type="submit" disabled={seqBusy}>
-              {seqBusy ? "Saving..." : "Save sequence"}
-            </button>
-          </div>
-        </form>
       ) : null}
 
       {error ? <p className="form-error">{error}</p> : null}

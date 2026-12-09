@@ -137,7 +137,7 @@ export function statusTone(status) {
     return "bad";
   }
 
-  if (["IN_TRANSIT", "DISPATCHED", "SENT", "PARTIAL", "PENDING", "RESERVED", "SUBMITTED", "CARRY_FORWARD", "BILTY_LINKED", "READY_FOR_DISPATCH", "FINAL_REPORT_SUBMITTED", "2"].includes(value)) {
+  if (["IN_TRANSIT", "DISPATCHED", "SENT", "PARTIAL", "OVERDUE", "PENDING", "RESERVED", "SUBMITTED", "CARRY_FORWARD", "BILTY_LINKED", "READY_FOR_DISPATCH", "FINAL_REPORT_SUBMITTED", "2"].includes(value)) {
     return "warn";
   }
 
@@ -369,7 +369,7 @@ export function tripLabel(trip) {
   return `${trip.source || "?"} → ${trip.destination || "?"}`;
 }
 
-export const PAYMENT_METHODS = ["CASH", "UPI", "NEFT", "CHEQUE", "BANK_TRANSFER"];
+export const PAYMENT_METHODS = ["UPI", "BANK_TRANSFER", "CHEQUE", "CASH", "NEFT", "RTGS", "IMPS", "CARD", "OTHER"];
 export const EXPENSE_TYPES = ["FUEL", "TOLL", "PARKING", "FOOD", "REPAIR", "OTHER"];
 export const DEDUCTION_TYPES = ["TDS", "OTHER"];
 
