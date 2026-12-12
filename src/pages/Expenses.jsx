@@ -619,7 +619,7 @@ export default function Expenses() {
       {tab === "expenses" || tab === "advances" ? (
         <article className="card table-card">
           <div className="card-head">
-            <h2>{tab === "advances" ? "trip_advances" : "trip_expenses"}</h2>
+            <h2>{tab === "advances" ? "Trip advances" : "Trip expenses"}</h2>
             <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
           </div>
           {loading ? <p className="muted pad">Loading...</p> : tab === "advances" ? (

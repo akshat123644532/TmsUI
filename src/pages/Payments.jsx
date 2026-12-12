@@ -171,7 +171,7 @@ function PaymentForm({ invoices, clients, selectedInvoiceId, onClose, onCreated 
       <Field label="Payment date" required error={issues.payment_date}>
         <input type="date" value={form.payment_date} onChange={set("payment_date")} required />
       </Field>
-      <Field label="Gross amount" required error={issues.gross_amount} hint={selected ? `Max ${money(balance)}` : "invoice_payments.gross_amount"}>
+      <Field label="Gross amount" required error={issues.gross_amount} hint={selected ? `Max ${money(balance)}` : "Total payment before deductions"}>
         <input
           type="number"
           min="0.01"

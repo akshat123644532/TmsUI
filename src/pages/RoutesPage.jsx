@@ -619,7 +619,7 @@ export default function RoutesPage() {
     <section>
       <PageHeader
         title="Trips"
-        subtitle="Create starts as DRAFT (or BILTY_LINKED if bilty linked). Advance status only via next allowed steps — not on create."
+        subtitle="Create starts as Draft (or Bilty linked if a bilty is attached). Advance status only via next allowed steps — not on create."
       >
         {tab === "trips" ? (
           <button className="btn btn-primary" type="button" onClick={() => setOpen(true)}>
@@ -639,7 +639,7 @@ export default function RoutesPage() {
       {tab === "board" ? <Outlook embedded /> : (
       <article className="card table-card">
         <div className="card-head">
-          <h2>trips {data ? <span className="count">{data.total}</span> : null}</h2>
+          <h2>Trips {data ? <span className="count">{data.total}</span> : null}</h2>
           <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
         </div>
         <ChipFilter options={statusList(data?.trips)} value={status} onChange={(value) => { setStatus(value); pager.setPage(1); }} />

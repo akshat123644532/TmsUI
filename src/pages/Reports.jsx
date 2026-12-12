@@ -196,7 +196,7 @@ export default function Reports() {
       <Banner>{error || actionError}</Banner>
       <article className="card table-card">
         <div className="card-head">
-          <h2>trip_final_reports {data ? <span className="count">{data.reports.length}</span> : null}</h2>
+          <h2>Final trip reports {data ? <span className="count">{data.reports.length}</span> : null}</h2>
           <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
         </div>
         {loading ? <p className="muted pad">Loading reports...</p> : (

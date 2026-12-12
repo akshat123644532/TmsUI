@@ -341,7 +341,7 @@ export default function Users() {
     <section>
       <PageHeader
         title="Users"
-        subtitle="Only users of the active company. Create COMPANY_USER and assign module access here (no Roles UI)."
+        subtitle="Only users of the active company. Create a Company User and assign module access here (no Roles UI)."
       >
         {needsCompany ? null : (
           <button className="btn btn-primary" type="button" onClick={() => setEditing(null)}>

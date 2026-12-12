@@ -161,7 +161,7 @@ function PersonForm({ kind, onClose, onCreated }) {
         <input value={form.address} onChange={set("address")} />
       </Field>
       {kind === "driver" ? (
-        <Field label="License number" hint="Saved as driver_documents LICENSE">
+        <Field label="License number" hint="Saved as driver license document">
           <input value={form.license_number} onChange={set("license_number")} placeholder="DL-..." />
         </Field>
       ) : null}

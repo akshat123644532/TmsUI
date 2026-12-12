@@ -114,8 +114,8 @@ export async function api(path, { method = "GET", body, auth = true, retry = tru
           : undefined,
     });
   } catch {
-    const target = BASE || "https://tms-t8ln.onrender.com";
-    throw new Error(`Unable to reach the TMS API at ${target}. The Render service may be waking up — retry in 30s.`);
+    const target = BASE || "http://127.0.0.1:5000";
+    throw new Error(`Unable to reach the TMS API at ${target}. Start the local backend (port 5000) and retry.`);
   }
 
   const data = await res.json().catch(() => null);
@@ -165,8 +165,8 @@ export async function openApiFile(url) {
     try {
       return await fetch(`${BASE}${path}`, { headers });
     } catch {
-      const target = BASE || "https://tms-t8ln.onrender.com";
-      throw new Error(`Unable to reach the TMS API at ${target}. The Render service may be waking up — retry in 30s.`);
+      const target = BASE || "http://127.0.0.1:5000";
+      throw new Error(`Unable to reach the TMS API at ${target}. Start the local backend (port 5000) and retry.`);
     }
   };
 

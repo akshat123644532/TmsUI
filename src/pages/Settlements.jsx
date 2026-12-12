@@ -229,7 +229,7 @@ export default function Settlements() {
       <Banner>{error || actionError}</Banner>
       <article className="card table-card">
         <div className="card-head">
-          <h2>trip_settlements {data ? <span className="count">{data.settlements.length}</span> : null}</h2>
+          <h2>Trip settlements {data ? <span className="count">{data.settlements.length}</span> : null}</h2>
           <SearchField value={query} onChange={(value) => { setQuery(value); pager.setPage(1); }} />
         </div>
         {loading ? <p className="muted pad">Loading settlements...</p> : (
