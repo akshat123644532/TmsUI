@@ -123,6 +123,8 @@ export default function SelectCompany() {
   const reload = () => {
     setBusy(true);
     setError("");
+    setSearch("");
+    setActiveId(null);
     return loadCompanies()
       .then((rows) => {
         const active = (rows || []).filter((row) => Number(row.status ?? 1) === 1);

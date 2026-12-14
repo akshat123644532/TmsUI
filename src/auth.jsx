@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   api,
   clearSession,
@@ -58,6 +58,21 @@ export function AuthProvider({ children }) {
     if (!next?.id) {
       setActiveCompany(null);
       setCompanyState(null);
+      setUser((current) => current ? {
+        ...current,
+        company_id: null,
+        company_name: "",
+      } : current);
+      const storedUser = getUser();
+      if (storedUser) {
+        setSession({
+          user: {
+            ...storedUser,
+            company_id: null,
+            company_name: "",
+          },
+        });
+      }
       return null;
     }
 
@@ -214,19 +229,25 @@ export function AuthProvider({ children }) {
       ...data.user,
       user_type: normalizeRole(data.user.user_type) || data.user.user_type,
     };
-    setSession({ user: nextUser });
-    setUser(nextUser);
 
     if (!isSuperAdminRole(nextUser.user_type)) {
+      setSession({ user: nextUser });
+      setUser(nextUser);
       bindCompanyForUser(nextUser);
-    } else if (nextUser.company_id) {
-      // Profile may return active company from JWT claim.
+    } else {
+      // Restore only the locally validated company. Profile/JWT may still
+      // contain an inactive or deleted company after a tenant is removed.
       const existing = getActiveCompany();
-      const saved = setActiveCompany({
-        id: nextUser.company_id,
-        name: existing?.name || nextUser.company_name || `Company #${nextUser.company_id}`,
-      });
-      setCompanyState(saved);
+      if (existing?.id) {
+        setCompanyState(existing);
+        setSession({ user: { ...nextUser, company_id: existing.id, company_name: existing.name } });
+        setUser({ ...nextUser, company_id: existing.id, company_name: existing.name });
+      } else {
+        setActiveCompany(null);
+        setCompanyState(null);
+        setSession({ user: { ...nextUser, company_id: null, company_name: "" } });
+        setUser({ ...nextUser, company_id: null, company_name: "" });
+      }
     }
 
     return nextUser;
@@ -251,9 +272,58 @@ export function AuthProvider({ children }) {
     return data.companies || [];
   }, []);
 
+  const [companyValidated, setCompanyValidated] = useState(() => {
+    if (!isSuperAdminRole(getUser()?.user_type)) return true;
+    return !getActiveCompany()?.id;
+  });
+
+  useEffect(() => {
+    if (!authed || !user) {
+      setCompanyValidated(true);
+      return;
+    }
+    if (!isSuperAdminRole(user.user_type) || getToken() === DEMO_TOKEN) {
+      setCompanyValidated(true);
+      return;
+    }
+
+    let live = true;
+    if (!company?.id) {
+      setCompanyValidated(true);
+      return () => {
+        live = false;
+      };
+    }
+
+    setCompanyValidated(false);
+    loadCompanies()
+      .then((rows) => {
+        if (!live) return;
+        const active = (rows || []).filter((row) => Number(row.status ?? 1) === 1);
+        const match = active.find((row) => String(row.id) === String(company.id));
+        if (!match) {
+          setActiveCompany(null);
+          setCompanyState(null);
+          setUser((current) => current ? {
+            ...current,
+            company_id: null,
+            company_name: "",
+          } : current);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (live) setCompanyValidated(true);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [authed, user?.user_type, company?.id, loadCompanies]);
+
   const needsCompanySelection = useMemo(() => {
     if (!authed || !user) return false;
-    if (isSuperAdminRole(user.user_type)) return !company?.id;
+    if (isSuperAdminRole(user.user_type)) return !companyValidated || !company?.id;
     return false;
   }, [authed, user, company]);
 

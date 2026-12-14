@@ -2032,6 +2032,33 @@ td .pill {
 }
 .invoice-overdue-filter input { width: auto; }
 .invoice-lines { min-width: 0; }
+.invoice-party-card {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-2, rgba(255, 255, 255, 0.02));
+}
+.invoice-party-grid {
+  display: grid;
+  gap: 16px;
+}
+@media (min-width: 900px) {
+  .invoice-party-grid { grid-template-columns: 1fr 1fr; }
+}
+.invoice-party-card h4 { margin: 0 0 10px; }
+.invoice-totals {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  justify-items: end;
+}
+.invoice-totals .invoice-subtotal {
+  display: flex;
+  gap: 18px;
+  min-width: 240px;
+  justify-content: space-between;
+}
+.invoice-totals .invoice-grand strong { font-size: 1.05rem; }
 .invoice-lines-head {
   display: flex;
   justify-content: space-between;

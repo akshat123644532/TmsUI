@@ -434,10 +434,12 @@ export const NEXT_STATUS = {
     CANCELLED: [],
   },
   invoice: {
-    DRAFT: ["SENT", "CANCELLED"],
+    DRAFT: ["APPROVED", "SENT", "CANCELLED"],
+    APPROVED: ["SENT", "CANCELLED"],
     SENT: ["PARTIAL", "PAID", "CANCELLED"],
     PARTIAL: ["PAID", "CANCELLED"],
     PAID: ["CANCELLED"],
+    OVERDUE: ["PARTIAL", "PAID", "CANCELLED"],
     CANCELLED: [],
   },
   payment: {

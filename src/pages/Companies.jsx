@@ -157,6 +157,7 @@ export default function Companies() {
       if (wasSelected) {
         await selectCompany(null);
         toast("Active company was deactivated — select another");
+        navigate("/select-company", { replace: true });
       } else {
         toast(`Company #${row.id} deactivated`);
       }

@@ -501,7 +501,7 @@ export default function Payments() {
 
   return (
     <section>
-      <PageHeader title="Payments" subtitle="Record and track incoming invoice payments">
+      <PageHeader title="Payments" subtitle="Partial payments, TDS/deductions separate from invoice gross. Confirm updates outstanding; changes are audit-logged.">
         {permissions.canCreate ? (
           <button className="btn btn-primary" type="button" onClick={() => setModal(tab)}>
             {tab === "deductions" ? "New Deduction" : "New Payment"}

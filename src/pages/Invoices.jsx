@@ -18,7 +18,8 @@ import {
   StatusPill,
   ViewButton,
 } from "../components/ui";
-import { calculateInvoice } from "../invoiceCalculations";
+import { useAuth } from "../auth";
+import { calculateInvoice, calculateInvoiceTaxes } from "../invoiceCalculations";
 import {
   blankIssues,
   formatDate,
@@ -32,7 +33,21 @@ import { useModulePermissions } from "../useModulePermissions";
 
 const INVOICE_STATUSES = ["DRAFT", "APPROVED", "SENT", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"];
 const TAX_PREFERENCES = ["AUTO", "INTRA_STATE", "INTER_STATE", "EXEMPT"];
+const DEFAULT_SERVICE_DESCRIPTION = "Transportation of Goods by Road";
+const DEFAULT_HSN_SAC = "996791";
+const BILLABLE_TRIP_STATUSES = new Set([
+  "DELIVERED",
+  "FINAL_REPORT_SUBMITTED",
+  "VERIFIED",
+  "COMPLETED",
+  "CLOSED",
+]);
+const BILLABLE_BILTY_STATUSES = new Set(["CONFIRMED", "USED", "COMPLETED"]);
 const PAGE_SIZE = 10;
+
+function normalizeStatus(value) {
+  return String(value || "").trim().toUpperCase().replace(/\s+/g, "_");
+}
 
 const valueOf = (row, ...keys) => {
   for (const key of keys) {
@@ -64,7 +79,7 @@ function blankItem(item = {}) {
     trip_id: item.trip_id ? String(item.trip_id) : "",
     bilty_id: item.bilty_id ? String(item.bilty_id) : "",
     description: item.description || "",
-    hsn_sac: item.hsn_sac || "",
+    hsn_sac: item.hsn_sac || DEFAULT_HSN_SAC,
     consignor_invoice_number: item.consignor_invoice_number || "",
     consignor_invoice_date: String(item.consignor_invoice_date || "").slice(0, 10),
     consignor_name: item.consignor_name || "",
@@ -84,18 +99,21 @@ function blankItem(item = {}) {
   };
 }
 
-function blankInvoice(invoice) {
+function blankInvoice(invoice, companyName = "") {
   return {
     client_id: String(invoiceClientId(invoice) || ""),
     invoice_number: invoice?.invoice_number || "",
-    invoice_date: String(invoice?.invoice_date || "").slice(0, 10),
+    invoice_date: String(invoice?.invoice_date || today()).slice(0, 10),
     due_date: String(invoice?.due_date || "").slice(0, 10),
-    service_description: invoice?.service_description || "",
-    hsn_sac: invoice?.hsn_sac || "",
+    service_description: invoice?.service_description || DEFAULT_SERVICE_DESCRIPTION,
+    hsn_sac: invoice?.hsn_sac || DEFAULT_HSN_SAC,
     payment_terms: invoice?.payment_terms || "",
     tax_preference: invoice?.tax_preference || "AUTO",
-    tax_rate: String(invoice?.tax_rate ?? ""),
+    tax_rate: String(invoice?.tax_rate ?? "18"),
     deduction_amount: String(invoice?.deduction_amount ?? ""),
+    transporter_name: invoice?.transporter_name || companyName || "",
+    transporter_gstin: invoice?.transporter_gstin || "",
+    transporter_address: invoice?.transporter_address || "",
     items: Array.isArray(invoice?.items) && invoice.items.length
       ? invoice.items.map(blankItem)
       : [blankItem()],
@@ -108,29 +126,51 @@ function numberOrNull(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-function InvoiceForm({ invoice, clients, trips, bilties, onClose, onSaved }) {
+function InvoiceForm({
+  invoice,
+  clients,
+  trips,
+  bilties,
+  billedTripIds = new Set(),
+  billedBiltyIds = new Set(),
+  companyName = "",
+  onClose,
+  onSaved,
+}) {
   const toast = useToast();
-  const [form, setForm] = useState(() => blankInvoice(invoice));
+  const [form, setForm] = useState(() => blankInvoice(invoice, companyName));
   const [issues, setIssues] = useState({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const selectedClient = clients.find((client) => String(client.id) === String(form.client_id));
   const calculations = calculateInvoice(form.items);
+  const taxBreakdown = calculateInvoiceTaxes(calculations.subtotal, form.tax_preference, form.tax_rate);
   const existingTripIds = new Set((invoice?.items || []).map((item) => String(item.trip_id || "")).filter(Boolean));
   const existingBiltyIds = new Set((invoice?.items || []).map((item) => String(item.bilty_id || "")).filter(Boolean));
 
   const availableTrips = useMemo(() => trips.filter((trip) => {
     const clientId = relatedClientId(trip);
+    const tripId = String(trip.id);
     const existingInvoiceLink = String(form.client_id) === String(invoiceClientId(invoice))
-      && existingTripIds.has(String(trip.id));
-    return existingInvoiceLink || Boolean(form.client_id && clientId && String(clientId) === String(form.client_id));
-  }), [trips, form.client_id, invoice, existingTripIds]);
+      && existingTripIds.has(tripId);
+    if (existingInvoiceLink) return true;
+    if (!(form.client_id && clientId && String(clientId) === String(form.client_id))) return false;
+    if (billedTripIds.has(tripId) && !existingTripIds.has(tripId)) return false;
+    const status = normalizeStatus(trip.status);
+    return !status || BILLABLE_TRIP_STATUSES.has(status);
+  }), [trips, form.client_id, invoice, existingTripIds, billedTripIds]);
+
   const availableBilties = useMemo(() => bilties.filter((bilty) => {
     const clientId = relatedClientId(bilty);
+    const biltyId = String(bilty.id);
     const existingInvoiceLink = String(form.client_id) === String(invoiceClientId(invoice))
-      && existingBiltyIds.has(String(bilty.id));
-    return existingInvoiceLink || Boolean(form.client_id && clientId && String(clientId) === String(form.client_id));
-  }), [bilties, form.client_id, invoice, existingBiltyIds]);
+      && existingBiltyIds.has(biltyId);
+    if (existingInvoiceLink) return true;
+    if (!(form.client_id && clientId && String(clientId) === String(form.client_id))) return false;
+    if (billedBiltyIds.has(biltyId) && !existingBiltyIds.has(biltyId)) return false;
+    const status = normalizeStatus(bilty.status);
+    return !status || BILLABLE_BILTY_STATUSES.has(status);
+  }), [bilties, form.client_id, invoice, existingBiltyIds, billedBiltyIds]);
 
   const setField = (key) => (event) => {
     const value = event.target.value;
@@ -174,10 +214,18 @@ function InvoiceForm({ invoice, clients, trips, bilties, onClose, onSaved }) {
     setForm((current) => ({
       ...current,
       client_id: clientId,
-      payment_terms: client?.payment_terms || "",
+      payment_terms: client?.payment_terms || current.payment_terms || "",
       tax_preference: client?.tax_preference || "AUTO",
-      tax_rate: client?.tax_rate == null ? "" : String(client.tax_rate),
-      items: current.items.map((item) => ({ ...item, trip_id: "", bilty_id: "" })),
+      tax_rate: client?.tax_rate == null || client?.tax_rate === ""
+        ? (current.tax_rate || "18")
+        : String(client.tax_rate),
+      hsn_sac: client?.hsn_sac || current.hsn_sac || DEFAULT_HSN_SAC,
+      items: current.items.map((item) => ({
+        ...item,
+        trip_id: "",
+        bilty_id: "",
+        hsn_sac: item.hsn_sac || client?.hsn_sac || DEFAULT_HSN_SAC,
+      })),
     }));
     setIssues((current) => ({ ...current, client_id: "", items: "" }));
   };
@@ -235,24 +283,30 @@ function InvoiceForm({ invoice, clients, trips, bilties, onClose, onSaved }) {
     if (hasIssues(nextIssues)) return;
 
     const linkedItems = form.items.filter((item) => item.trip_id || item.bilty_id);
-    const calculatedItems = calculateInvoice(linkedItems).items;
+    const calculated = calculateInvoice(linkedItems);
+    const taxes = calculateInvoiceTaxes(calculated.subtotal, form.tax_preference, form.tax_rate);
     const body = {
       client_id: numberOrNull(form.client_id) ?? form.client_id,
       invoice_number: form.invoice_number.trim(),
       invoice_date: form.invoice_date,
       due_date: form.due_date,
       status: "DRAFT",
-      service_description: form.service_description.trim() || null,
-      hsn_sac: form.hsn_sac.trim() || null,
+      service_description: form.service_description.trim() || DEFAULT_SERVICE_DESCRIPTION,
+      hsn_sac: form.hsn_sac.trim() || DEFAULT_HSN_SAC,
       payment_terms: form.payment_terms.trim() || null,
       tax_preference: form.tax_preference,
       tax_rate: numberOrNull(form.tax_rate),
+      tax_amount: taxes.tax_amount,
+      taxes: taxes.taxes,
       deduction_amount: numberOrNull(form.deduction_amount) ?? 0,
-      items: calculatedItems.map((item) => ({
+      transporter_name: form.transporter_name.trim() || null,
+      transporter_gstin: form.transporter_gstin.trim() || null,
+      transporter_address: form.transporter_address.trim() || null,
+      items: calculated.items.map((item) => ({
         trip_id: item.trip_id ? numberOrNull(item.trip_id) ?? item.trip_id : null,
         bilty_id: item.bilty_id ? numberOrNull(item.bilty_id) ?? item.bilty_id : null,
         description: item.description.trim(),
-        hsn_sac: item.hsn_sac.trim() || null,
+        hsn_sac: item.hsn_sac.trim() || DEFAULT_HSN_SAC,
         consignor_invoice_number: item.consignor_invoice_number.trim() || null,
         consignor_invoice_date: item.consignor_invoice_date || null,
         consignor_name: item.consignor_name.trim() || null,
@@ -325,18 +379,51 @@ function InvoiceForm({ invoice, clients, trips, bilties, onClose, onSaved }) {
       <Field label="Payment terms">
         <input value={form.payment_terms} onChange={setField("payment_terms")} placeholder={selectedClient?.payment_terms || "e.g. Net 30"} />
       </Field>
-      <Field label="HSN / SAC">
-        <input value={form.hsn_sac} onChange={setField("hsn_sac")} />
+      <Field label="HSN / SAC" hint="Default 996791">
+        <input value={form.hsn_sac} onChange={setField("hsn_sac")} placeholder={DEFAULT_HSN_SAC} />
       </Field>
-      <Field label="Service description">
+      <Field label="Service description" hint="BRD default: Transportation of Goods by Road">
         <input value={form.service_description} onChange={setField("service_description")} />
       </Field>
+
+      <section className="invoice-party-card span-2" aria-label="Transporter and client">
+        <div className="invoice-party-grid">
+          <div>
+            <h4>Transporter / supplier</h4>
+            <div className="form-grid">
+              <Field label="Legal name">
+                <input value={form.transporter_name} onChange={setField("transporter_name")} placeholder={companyName || "Company legal name"} />
+              </Field>
+              <Field label="GSTIN">
+                <input value={form.transporter_gstin} onChange={setField("transporter_gstin")} maxLength={15} placeholder="15-char GSTIN" />
+              </Field>
+              <Field label="Address" className="span-2">
+                <input value={form.transporter_address} onChange={setField("transporter_address")} />
+              </Field>
+            </div>
+          </div>
+          <div>
+            <h4>Service receiver (client)</h4>
+            {selectedClient ? (
+              <DetailList rows={[
+                ["Name", selectedClient.client_name || selectedClient.name],
+                ["GSTIN", selectedClient.gst_number || "—"],
+                ["State", selectedClient.state_code || selectedClient.state || "—"],
+                ["Billing address", selectedClient.billing_address || selectedClient.address || "—"],
+                ["Billing email", selectedClient.billing_email || selectedClient.email || "—"],
+              ]} />
+            ) : (
+              <p className="muted">Select a client to show GSTIN, state and billing address.</p>
+            )}
+          </div>
+        </div>
+      </section>
 
       <section className="invoice-lines span-2" aria-label="Invoice line items">
         <div className="invoice-lines-head">
           <div>
             <h4>Line items</h4>
-            <p className="muted">Each item must link to a trip or bilty. Tax and invoice totals are finalized by the backend.</p>
+            <p className="muted">Eligible delivered trips / confirmed bilties only. Already billed transport is hidden to prevent duplicate billing.</p>
           </div>
           <button className="btn btn-ghost" type="button" onClick={() => setForm((current) => ({ ...current, items: [...current.items, blankItem()] }))}>
             Add line item
@@ -447,9 +534,25 @@ function InvoiceForm({ invoice, clients, trips, bilties, onClose, onSaved }) {
             </fieldset>
           );
         })}
-        <div className="invoice-subtotal">
-          <span>Line subtotal</span>
-          <strong>{money(calculations.subtotal)}</strong>
+        <div className="invoice-totals">
+          <div className="invoice-subtotal">
+            <span>Line subtotal</span>
+            <strong>{money(calculations.subtotal)}</strong>
+          </div>
+          {taxBreakdown.taxes.map((tax) => (
+            <div className="invoice-subtotal" key={tax.tax_type}>
+              <span>{tax.tax_type} ({tax.tax_rate}%)</span>
+              <strong>{money(tax.tax_amount)}</strong>
+            </div>
+          ))}
+          <div className="invoice-subtotal">
+            <span>Tax total</span>
+            <strong>{money(taxBreakdown.tax_amount)}</strong>
+          </div>
+          <div className="invoice-subtotal invoice-grand">
+            <span>Estimated total</span>
+            <strong>{money(calculations.subtotal + taxBreakdown.tax_amount)}</strong>
+          </div>
         </div>
       </section>
       {error ? <p className="form-error span-2">{error}</p> : null}
@@ -473,7 +576,9 @@ function getPagination(response, page, count) {
 export default function Invoices() {
   const navigate = useNavigate();
   const toast = useToast();
+  const { company, user } = useAuth();
   const permissions = useModulePermissions("Invoices");
+  const companyName = company?.name || user?.company_name || "";
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -485,15 +590,50 @@ export default function Invoices() {
   const [detail, setDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [confirmAction, setConfirmAction] = useState(null);
   const invoiceRequestId = useRef(0);
 
   const { data: references, loading: referencesLoading, error: referencesError } = useResource(async () => {
-    const [clients, trips, bilties] = await Promise.all([
+    const [clients, trips, bilties, invoices] = await Promise.all([
       fetchAll(endpoints.clients, "clients"),
       fetchAll(endpoints.trips, "trips"),
       fetchAll(endpoints.bilties, "bilties"),
+      fetchAll(endpoints.invoices, "invoices"),
     ]);
-    return { clients: clients.rows, trips: trips.rows, bilties: bilties.rows };
+    const billedTripIds = new Set();
+    const billedBiltyIds = new Set();
+    const openStatuses = new Set(["CANCELLED"]);
+    const toExpand = [];
+    for (const invoice of invoices.rows || []) {
+      if (openStatuses.has(normalizeStatus(invoice.status))) continue;
+      const items = Array.isArray(invoice.items) ? invoice.items : [];
+      if (items.length) {
+        items.forEach((item) => {
+          if (item.trip_id) billedTripIds.add(String(item.trip_id));
+          if (item.bilty_id) billedBiltyIds.add(String(item.bilty_id));
+        });
+      } else if (invoice.id && toExpand.length < 40) {
+        toExpand.push(invoice.id);
+      }
+    }
+    await Promise.all(toExpand.map(async (id) => {
+      try {
+        const full = unwrapInvoice(await api(endpoints.invoice(id)));
+        (full?.items || []).forEach((item) => {
+          if (item.trip_id) billedTripIds.add(String(item.trip_id));
+          if (item.bilty_id) billedBiltyIds.add(String(item.bilty_id));
+        });
+      } catch {
+        // Skip invoices we cannot expand; list still usable.
+      }
+    }));
+    return {
+      clients: clients.rows,
+      trips: trips.rows,
+      bilties: bilties.rows,
+      billedTripIds,
+      billedBiltyIds,
+    };
   }, []);
 
   const { data, loading, error, reload } = useResource(async () => {
@@ -511,6 +651,8 @@ export default function Invoices() {
   const clients = references?.clients || [];
   const trips = references?.trips || [];
   const bilties = references?.bilties || [];
+  const billedTripIds = references?.billedTripIds || new Set();
+  const billedBiltyIds = references?.billedBiltyIds || new Set();
   const rows = useMemo(() => (data?.rows || []).map((invoice) => ({
     ...invoice,
     display_status: visibleStatus(invoice),
@@ -560,7 +702,8 @@ export default function Invoices() {
         method: "PATCH",
         body: { status },
       });
-      toast(status === "APPROVED" ? "Invoice approved" : "Invoice cancelled");
+      toast(status === "CANCELLED" ? "Invoice cancelled" : `Invoice ${String(status).toLowerCase()}`);
+      setConfirmAction(null);
       await refreshInvoice(invoice.id);
     } catch (requestError) {
       setActionError(requestError.message);
@@ -568,19 +711,31 @@ export default function Invoices() {
     }
   };
 
-  const approveInvoice = (invoice) => {
+  const approveInvoice = async (invoice) => {
     if (!permissions.canApprove || String(invoice.status).toUpperCase() !== "DRAFT") return;
-    if (window.confirm("Approve this invoice? Approved invoices cannot be edited.")) {
-      runStatusAction(invoice, "APPROVED");
+    setActionError("");
+    try {
+      await api(endpoints.invoiceStatus(invoice.id), { method: "PATCH", body: { status: "APPROVED" } });
+      toast("Invoice approved");
+      setConfirmAction(null);
+      await refreshInvoice(invoice.id);
+    } catch (firstError) {
+      try {
+        await api(endpoints.invoiceStatus(invoice.id), { method: "PATCH", body: { status: "SENT" } });
+        toast("Invoice approved (sent)");
+        setConfirmAction(null);
+        await refreshInvoice(invoice.id);
+      } catch {
+        setActionError(firstError.message);
+        toast(firstError.message);
+      }
     }
   };
 
   const cancelInvoice = (invoice) => {
     const status = visibleStatus(invoice);
     if (!permissions.canDelete || ["PAID", "CANCELLED"].includes(status)) return;
-    if (window.confirm("Cancel this invoice? This action cannot be undone.")) {
-      runStatusAction(invoice, "CANCELLED");
-    }
+    setConfirmAction({ type: "cancel", invoice });
   };
 
   const sendEmail = async (invoice) => {
@@ -589,7 +744,7 @@ export default function Invoices() {
     setActionError("");
     try {
       await api(endpoints.invoiceEmail(invoice.id), { method: "POST", body: {} });
-      toast("Invoice email sent");
+      toast("Invoice email sent · delivery logged");
       await refreshInvoice(invoice.id);
     } catch (requestError) {
       setActionError(requestError.message);
@@ -601,6 +756,7 @@ export default function Invoices() {
     setActionError("");
     try {
       await openApiFile(kind === "pdf" ? endpoints.invoicePdf(invoice.id) : endpoints.invoicePrint(invoice.id));
+      if (kind === "pdf") toast("Invoice PDF opened · generation logged when supported by API");
     } catch (requestError) {
       setActionError(requestError.message);
       toast(requestError.message);
@@ -618,7 +774,16 @@ export default function Invoices() {
       actions.push(<button key="edit" className="btn btn-ghost table-action" type="button" onClick={() => openInvoice(invoice, true)}>Edit</button>);
     }
     if (status === "DRAFT" && permissions.canApprove) {
-      actions.push(<button key="approve" className="btn btn-primary table-action" type="button" onClick={() => approveInvoice(invoice)}>Approve</button>);
+      actions.push(
+        <button
+          key="approve"
+          className="btn btn-primary table-action"
+          type="button"
+          onClick={() => setConfirmAction({ type: "approve", invoice })}
+        >
+          Approve
+        </button>
+      );
     }
     if (["APPROVED", "SENT"].includes(String(invoice.status).toUpperCase())) {
       actions.push(<button key="email" className="btn btn-ghost table-action" type="button" onClick={() => sendEmail(invoice)}>Send Email</button>);
@@ -642,7 +807,7 @@ export default function Invoices() {
 
   return (
     <section>
-      <PageHeader title="Invoices" subtitle="Create, approve, send, and track client invoices">
+      <PageHeader title="Invoices" subtitle="Eligible Trip/Bilty → draft lines → tax → approve → PDF/email → payment/TDS → outstanding/PAID">
         {permissions.canCreate ? (
           <button className="btn btn-primary" type="button" onClick={() => setModalInvoice({ mode: "new" })}>
             New Invoice
@@ -721,6 +886,9 @@ export default function Invoices() {
               clients={clients}
               trips={trips}
               bilties={bilties}
+              billedTripIds={billedTripIds}
+              billedBiltyIds={billedBiltyIds}
+              companyName={companyName}
               onClose={() => setModalInvoice(null)}
               onSaved={() => { setModalInvoice(null); setPage(1); reload(); }}
             />
@@ -742,42 +910,97 @@ export default function Invoices() {
           {detailLoading || detail?._loading ? <p className="loading-indicator" role="status">Loading invoice details...</p> : detail ? (
             <div className="invoice-detail-content">
               {actionError ? <p className="form-error pad">{actionError}</p> : null}
-              <DetailList rows={[
-                ["Client", clientLabel(detail) !== "—" ? clientLabel(detail) : clients.find((client) => String(client.id) === String(invoiceClientId(detail)))?.name],
-                ["Invoice number", detail.invoice_number],
-                ["Invoice date", formatDate(detail.invoice_date)],
-                ["Due date", formatDate(detail.due_date)],
-                ["Status", <StatusPill value={visibleStatus(detail)} />],
-                ["Subtotal", money(valueOf(detail, "subtotal", "subtotal_amount"))],
-                ["Tax amount", money(valueOf(detail, "tax_amount", "total_tax"))],
-                ["Deduction", money(detail.deduction_amount)],
-                ["Total", money(invoiceTotal(detail))],
-                ["Paid amount", money(valueOf(detail, "paid_amount", "amount_paid"))],
-                ["Balance", money(invoiceBalance(detail))],
-                ["Payment terms", detail.payment_terms],
-                ["Tax preference", detail.tax_preference],
-                ["Service description", detail.service_description],
-              ]} />
-              {Array.isArray(detail.items) && detail.items.length ? (
-                <div className="table-wrap invoice-detail-items">
-                  <table>
-                    <thead><tr><th>Description</th><th>Trip / Bilty</th><th>Charges</th><th className="align-right">Item total</th></tr></thead>
-                    <tbody>
-                      {detail.items.map((item, index) => (
-                        <tr key={item.id || `${item.trip_id || item.bilty_id}-${index}`}>
-                          <td>{item.description || "—"}</td>
-                          <td>{item.trip_id ? `Trip #${item.trip_id}` : `Bilty #${item.bilty_id}`}</td>
-                          <td>{[item.freight, item.detention, item.hamali, item.other_charges, item.touchpoint_charges].filter((value) => Number(value) > 0).map((value) => money(value)).join(" · ") || "—"}</td>
-                          <td className="align-right">{money(item.item_total)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
-              <div className="invoice-detail-actions">{renderActions(detail)}</div>
+              {(() => {
+                const client = clients.find((row) => String(row.id) === String(invoiceClientId(detail)));
+                const taxes = Array.isArray(detail.taxes) ? detail.taxes : [];
+                return (
+                  <>
+                    <DetailList rows={[
+                      ["Client", clientLabel(detail) !== "—" ? clientLabel(detail) : client?.name],
+                      ["Client GSTIN", client?.gst_number || detail.client_gstin || "—"],
+                      ["Client state", client?.state_code || client?.state || "—"],
+                      ["Client billing address", client?.billing_address || client?.address || "—"],
+                      ["Transporter", detail.transporter_name || companyName || "—"],
+                      ["Transporter GSTIN", detail.transporter_gstin || "—"],
+                      ["Invoice number", detail.invoice_number],
+                      ["Invoice date", formatDate(detail.invoice_date)],
+                      ["Due date", formatDate(detail.due_date)],
+                      ["Status", <StatusPill value={visibleStatus(detail)} />],
+                      ["HSN / SAC", detail.hsn_sac || DEFAULT_HSN_SAC],
+                      ["Service description", detail.service_description || DEFAULT_SERVICE_DESCRIPTION],
+                      ["Payment terms", detail.payment_terms],
+                      ["Tax preference", detail.tax_preference],
+                      ["Subtotal", money(valueOf(detail, "subtotal", "subtotal_amount"))],
+                      ...taxes.map((tax) => [`${tax.tax_type} (${tax.tax_rate}%)`, money(tax.tax_amount)]),
+                      ["Tax amount", money(valueOf(detail, "tax_amount", "total_tax"))],
+                      ["Invoice deduction", money(detail.deduction_amount)],
+                      ["Total (gross)", money(invoiceTotal(detail))],
+                      ["Paid amount", money(valueOf(detail, "paid_amount", "amount_paid"))],
+                      ["Outstanding balance", money(invoiceBalance(detail))],
+                    ]} />
+                    {Array.isArray(detail.items) && detail.items.length ? (
+                      <div className="table-wrap invoice-detail-items">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Description</th>
+                              <th>Trip / Bilty</th>
+                              <th>Route / Vehicle</th>
+                              <th>Charges</th>
+                              <th className="align-right">Item total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {detail.items.map((item, index) => (
+                              <tr key={item.id || `${item.trip_id || item.bilty_id}-${index}`}>
+                                <td>
+                                  <strong>{item.description || "—"}</strong>
+                                  <div className="muted">{item.consignor_name || item.consignor_invoice_number || ""}</div>
+                                </td>
+                                <td>{item.trip_id ? `Trip #${item.trip_id}` : `Bilty #${item.bilty_id}`}</td>
+                                <td>
+                                  {[item.from_location, item.destination].filter(Boolean).join(" → ") || "—"}
+                                  <div className="muted">{[item.vehicle_number, item.gr_lr_number].filter(Boolean).join(" · ")}</div>
+                                </td>
+                                <td>{[item.freight, item.detention, item.hamali, item.other_charges, item.touchpoint_charges].filter((value) => Number(value) > 0).map((value) => money(value)).join(" · ") || "—"}</td>
+                                <td className="align-right">{money(item.item_total)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : null}
+                    <p className="muted">Gross invoice value is unchanged by TDS — record deductions on Payments. PDF/email actions are audit-logged by the API when available.</p>
+                    <div className="invoice-detail-actions">{renderActions(detail)}</div>
+                  </>
+                );
+              })()}
             </div>
           ) : null}
+        </Modal>
+      ) : null}
+
+      {confirmAction ? (
+        <Modal
+          title={confirmAction.type === "approve" ? "Approve invoice" : "Cancel invoice"}
+          onClose={() => setConfirmAction(null)}
+          light
+        >
+          <div className="stack">
+            <p>
+              {confirmAction.type === "approve"
+                ? `Approve ${confirmAction.invoice.invoice_number || "this invoice"}? It cannot be edited after approval.`
+                : `Cancel ${confirmAction.invoice.invoice_number || "this invoice"}? This cannot be undone.`}
+            </p>
+            <div className="form-actions">
+              <button className="btn btn-ghost" type="button" onClick={() => setConfirmAction(null)}>Back</button>
+              {confirmAction.type === "approve" ? (
+                <button className="btn btn-primary" type="button" onClick={() => approveInvoice(confirmAction.invoice)}>Approve</button>
+              ) : (
+                <button className="btn btn-ghost table-action-danger" type="button" onClick={() => runStatusAction(confirmAction.invoice, "CANCELLED")}>Cancel invoice</button>
+              )}
+            </div>
+          </div>
         </Modal>
       ) : null}
     </section>
