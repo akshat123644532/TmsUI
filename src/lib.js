@@ -354,12 +354,70 @@ export function daysUntilExpiry(expiryDate, fromDate = today()) {
   return Math.round((end.getTime() - start.getTime()) / 86400000);
 }
 
+/** Alias for Field expiry helpers — date-only diff vs today. */
+export function daysUntil(expiryDate) {
+  return daysUntilExpiry(expiryDate);
+}
+
+function resolveDaysLeft(docOrDays) {
+  if (typeof docOrDays === "number" && Number.isFinite(docOrDays)) return docOrDays;
+  if (docOrDays && typeof docOrDays === "object") {
+    if (typeof docOrDays.days_left === "number" && Number.isFinite(docOrDays.days_left)) {
+      return docOrDays.days_left;
+    }
+    return daysUntilExpiry(docOrDays.expiry_date);
+  }
+  return null;
+}
+
+/** e.g. “Expired 2 days ago”, “Expires in 5 days”. */
+export function formatExpiryLabel(doc) {
+  const days = resolveDaysLeft(doc);
+  if (days == null) return "";
+  if (days < 0) {
+    const ago = Math.abs(days);
+    return ago === 1 ? "Expired 1 day ago" : `Expired ${ago} days ago`;
+  }
+  if (days === 0) return "Expires today";
+  if (days === 1) return "Expires in 1 day";
+  return `Expires in ${days} days`;
+}
+
+/** Compact list badge: Expired / Today / Nd left. */
+export function shortExpiryLabel(daysLeft) {
+  const days = resolveDaysLeft(daysLeft);
+  if (days == null) return "";
+  if (days < 0) return "Expired";
+  if (days === 0) return "Today";
+  return `${days}d left`;
+}
+
+/** CSS helper class for urgency: danger / warn / info / muted. */
+export function expiryBadgeClass(daysLeft) {
+  const days = resolveDaysLeft(daysLeft);
+  if (days == null) return "muted";
+  if (days < 0) return "danger";
+  if (days <= 7) return "danger";
+  if (days <= 30) return "warn";
+  return "info";
+}
+
+export function expiryUrgency(daysLeft) {
+  const days = resolveDaysLeft(daysLeft);
+  if (days == null) return "";
+  if (days < 0) return "expired";
+  if (days <= 7) return "critical";
+  if (days <= 30) return "warning";
+  return "";
+}
+
 export function expiryBadgeInfo(expiryDate) {
   const days = daysUntilExpiry(expiryDate);
   if (days == null) return { tone: "mute", label: "" };
   if (days < 0) return { tone: "bad", label: "Expired" };
   if (days === 0) return { tone: "bad", label: "Expires today" };
   if (days === 1) return { tone: "warn", label: "Expires in 1 day" };
+  if (days <= 7) return { tone: "bad", label: `Expires in ${days} days` };
   if (days <= 30) return { tone: "warn", label: `Expires in ${days} days` };
   return { tone: "good", label: `Expires in ${days} days` };
 }

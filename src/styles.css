@@ -3070,6 +3070,127 @@ td .pill {
   display: grid;
   place-items: center;
 }
+.badge.danger {
+  background: #e35d6a;
+  color: #fff;
+}
+.badge.warn {
+  background: #e0a23a;
+  color: #23180a;
+}
+.icon-btn.alert-bell-danger {
+  color: #e35d6a;
+}
+.icon-btn.alert-bell-warn {
+  color: #e0a23a;
+}
+.alerts-popover {
+  min-width: min(360px, 86vw);
+  max-height: min(70vh, 420px);
+  overflow: auto;
+}
+.alert-doc-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+.alert-doc-row:first-of-type {
+  border-top: 0;
+}
+.alert-doc-main {
+  display: grid;
+  gap: 2px;
+}
+.alert-doc-main small {
+  color: var(--muted);
+}
+.alert-doc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.source-badge,
+.urgency-badge,
+.expiry-short-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.source-badge {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--line) 35%, transparent);
+}
+.urgency-badge.expired,
+.urgency-badge.critical,
+.expiry-short-badge.danger {
+  color: #ffb4b8;
+  background: rgba(240, 113, 120, 0.14);
+  border-color: rgba(240, 113, 120, 0.24);
+}
+.urgency-badge.warning,
+.expiry-short-badge.warn {
+  color: #ffd27a;
+  background: rgba(240, 180, 41, 0.14);
+  border-color: rgba(240, 180, 41, 0.24);
+}
+.expiry-short-badge.info {
+  color: #9ecbff;
+  background: rgba(90, 160, 255, 0.12);
+  border-color: rgba(90, 160, 255, 0.22);
+}
+.expiry-short-badge.muted {
+  color: var(--muted);
+}
+.expiry-alerts-card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, #e0a23a 35%, var(--line));
+  border-radius: 14px;
+  background: color-mix(in srgb, #e0a23a 8%, transparent);
+}
+.expiry-alerts-card.danger {
+  border-color: color-mix(in srgb, #e35d6a 40%, var(--line));
+  background: color-mix(in srgb, #e35d6a 8%, transparent);
+}
+.expiry-alerts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.expiry-alerts-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.expiry-alerts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.expiry-alerts-list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.expiry-alerts-list small {
+  color: var(--muted);
+}
+.doc-verify-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
 .chip-filter {
   display: flex;
@@ -3243,6 +3364,11 @@ td .pill {
   color: var(--text);
 }
 
+.mobile-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .mobile-topbar {
   position: sticky;
   top: 0;

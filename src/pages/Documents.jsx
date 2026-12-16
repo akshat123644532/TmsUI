@@ -320,6 +320,22 @@ export default function Documents() {
     }
   };
 
+  const setVerification = async (row, verification_status) => {
+    if (tab === "vehicle") return;
+    setActionError("");
+    const path = tab === "driver"
+      ? endpoints.driverDocumentVerification(row.id)
+      : endpoints.helperDocumentVerification(row.id);
+    try {
+      await api(path, { method: "PATCH", body: { verification_status } });
+      toast(`Document ${String(verification_status).toLowerCase()}`);
+      reload();
+    } catch (err) {
+      setActionError(err.message || "Could not update verification");
+      toast(err.message || "Could not update verification");
+    }
+  };
+
   const openFile = async (url) => {
     try {
       await openApiFile(url);
@@ -371,16 +387,47 @@ export default function Documents() {
                   ? <button className="btn btn-ghost table-action" type="button" onClick={() => openFile(row.document_url)}>Open</button>
                   : "—"),
               },
+              {
+                key: "verification",
+                label: "Verification",
+                render: (row) => (
+                  tab === "vehicle"
+                    ? <span className="muted">—</span>
+                    : <StatusPill value={row.verification_status || "PENDING"} />
+                ),
+              },
               { key: "status", label: "Status", render: (row) => <StatusPill value={row.status} active /> },
               {
                 key: "actions",
                 label: "",
                 render: (row) => (
-                  <DeleteButton
-                    disabled={Number(row.status) === 0}
-                    confirmMessage={`Deactivate ${row.document_type || "this document"} for ${row.owner || "this owner"}?`}
-                    onClick={() => removeDocument(row)}
-                  />
+                  <div className="doc-verify-actions">
+                    {tab !== "vehicle" ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-ghost table-action"
+                          disabled={String(row.verification_status || "").toUpperCase() === "VERIFIED"}
+                          onClick={() => setVerification(row, "VERIFIED")}
+                        >
+                          Verify
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost table-action"
+                          disabled={String(row.verification_status || "").toUpperCase() === "REJECTED"}
+                          onClick={() => setVerification(row, "REJECTED")}
+                        >
+                          Reject
+                        </button>
+                      </>
+                    ) : null}
+                    <DeleteButton
+                      disabled={Number(row.status) === 0}
+                      confirmMessage={`Deactivate ${row.document_type || "this document"} for ${row.owner || "this owner"}?`}
+                      onClick={() => removeDocument(row)}
+                    />
+                  </div>
                 ),
               },
             ]}

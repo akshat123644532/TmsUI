@@ -257,3 +257,8 @@ export function updateCompany(id, body) {
 export function deactivateCompany(id) {
   return api(`/api/companies/${id}`, { method: "DELETE" });
 }
+
+/** Field: documents expiring within `days` (includes already expired). */
+export function mobileExpiringDocuments(days = 30) {
+  return api(`/api/mobile/documents/expiring?days=${encodeURIComponent(days)}`);
+}

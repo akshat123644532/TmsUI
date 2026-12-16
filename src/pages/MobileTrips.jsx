@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import { api, openApiFile, pickList } from "../api";
 import { endpoints } from "../api/endpoints";
 import { useAuth } from "../auth";
@@ -7,7 +7,10 @@ import { Banner, Field, FormActions, FormLegend, Select, StatusPill, Tabs } from
 import {
   blankIssues,
   EXPENSE_TYPES,
+  expiryBadgeClass,
+  expiryUrgency,
   formatDate,
+  formatExpiryLabel,
   hasIssues,
   isDriverRole,
   money,
@@ -50,10 +53,20 @@ function typeLabel(row) {
 export function MobileTripsList() {
   const location = useLocation();
   const notice = location.state?.notice || "";
+  const {
+    crew,
+    expiryAlerts = [],
+    openExpiryAlerts,
+  } = useOutletContext() || {};
   const [tab, setTab] = useState("current");
   const [trips, setTrips] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const previewAlerts = expiryAlerts.slice(0, 5);
+  const hasCritical = previewAlerts.some((doc) => {
+    const urgency = String(doc.urgency || expiryUrgency(doc) || "").toLowerCase();
+    return urgency === "expired" || urgency === "critical";
+  });
 
   useEffect(() => {
     let live = true;
@@ -86,6 +99,39 @@ export function MobileTripsList() {
       </div>
       {notice ? <Banner>{notice}</Banner> : null}
       <Banner>{error}</Banner>
+      {crew && expiryAlerts.length > 0 ? (
+        <div className={`expiry-alerts-card${hasCritical ? " danger" : ""}`}>
+          <div className="expiry-alerts-head">
+            <div>
+              <h2>Expiry alerts</h2>
+              <p className="muted" style={{ margin: 0 }}>
+                {expiryAlerts.length} document{expiryAlerts.length === 1 ? "" : "s"} need attention
+              </p>
+            </div>
+            <button type="button" className="btn btn-ghost table-action" onClick={() => openExpiryAlerts?.()}>
+              View all
+            </button>
+          </div>
+          <ul className="expiry-alerts-list">
+            {previewAlerts.map((doc) => {
+              const urgency = String(doc.urgency || expiryUrgency(doc) || "warning").toLowerCase();
+              const tone = expiryBadgeClass(doc);
+              return (
+                <li key={`${doc.source || "doc"}-${doc.id || doc.document_number || doc.expiry_date}`}>
+                  <div>
+                    <strong>{doc.document_type || "Document"}</strong>
+                    <small>
+                      {doc.source ? `${doc.source} · ` : ""}
+                      {formatExpiryLabel(doc) || formatDate(doc.expiry_date)}
+                    </small>
+                  </div>
+                  <span className={`urgency-badge ${urgency || tone}`}>{urgency || tone}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
       <Tabs
         value={tab}
         onChange={setTab}

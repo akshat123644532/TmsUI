@@ -42,8 +42,10 @@ export const endpoints = {
   vehicleDocumentsFor: (vehicleId) => `/api/vehicle-documents/${vehicleId}`,
   driverDocuments: "/api/driver-documents",
   driverDocument: (driverId) => `/api/driver-documents/${driverId}`,
+  driverDocumentVerification: (id) => `/api/driver-documents/${id}/verification`,
   helperDocuments: "/api/helper-documents",
   helperDocument: (helperId) => `/api/helper-documents/${helperId}`,
+  helperDocumentVerification: (id) => `/api/helper-documents/${id}/verification`,
 
   bilties: "/api/bilties",
   bilty: (id) => `/api/bilties/${id}`,
@@ -69,6 +71,7 @@ export const endpoints = {
   mobileMe: "/api/mobile/me",
   mobileVehicle: "/api/mobile/vehicle",
   mobileVehicleDocuments: "/api/mobile/vehicle/documents",
+  mobileExpiringDocuments: (days = 30) => `/api/mobile/documents/expiring?days=${encodeURIComponent(days)}`,
   mobileTrips: "/api/mobile/trips",
   mobileTrip: (id) => `/api/mobile/trips/${id}`,
   mobileTripSettlement: (id) => `/api/mobile/trips/${id}/settlement`,

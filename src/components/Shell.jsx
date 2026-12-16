@@ -1,10 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { api, DEMO_TOKEN, fetchAll, getToken, pingApi } from "../api";
+import { api, DEMO_TOKEN, fetchAll, getToken, mobileExpiringDocuments, pingApi, pickList } from "../api";
 import { useAuth } from "../auth";
 import {
+  expiryBadgeClass,
   expiryBadgeInfo,
+  expiryUrgency,
   formatDate,
+  formatExpiryLabel,
   initials,
   isAdminRole,
   isMobileCrewRole,
@@ -79,12 +82,20 @@ export default function Shell() {
   const [panel, setPanel] = useState("");
   const [alerts, setAlerts] = useState([]);
   const [alertNote, setAlertNote] = useState("");
+  const [alertsLoading, setAlertsLoading] = useState(false);
   const [help, setHelp] = useState("");
   const [companyName, setCompanyName] = useState(() => company?.name || user?.company_name || "Your company");
   const demo = getToken() === DEMO_TOKEN;
   const superAdmin = isSuperAdminRole(user?.user_type);
   const crew = isMobileCrewRole(user?.user_type);
   const navGroups = crew ? CREW_NAV_GROUPS : NAV_GROUPS;
+  const alertTone = useMemo(() => {
+    if (!alerts.length) return "";
+    const urgencies = alerts.map((doc) => String(doc.urgency || expiryUrgency(doc) || "").toLowerCase());
+    if (urgencies.some((value) => value === "expired" || value === "critical")) return "danger";
+    if (urgencies.some((value) => value === "warning" || value === "warn")) return "warn";
+    return "";
+  }, [alerts]);
 
   useEffect(() => {
     refreshUser().catch(() => {});
@@ -233,12 +244,15 @@ export default function Shell() {
   }, [query, crew]);
 
   const loadAlerts = async () => {
-    if (crew) {
-      setAlerts([]);
-      setAlertNote("");
-      return;
-    }
+    setAlertsLoading(true);
     try {
+      if (crew) {
+        const data = await mobileExpiringDocuments(30);
+        const docs = pickList(data, "documents", "rows");
+        setAlerts(docs);
+        setAlertNote(docs.length ? "" : "No documents expiring in the next 30 days.");
+        return;
+      }
       const packs = await Promise.all([
         api("/api/vehicle-documents?limit=100").catch(() => ({ documents: [] })),
         api("/api/driver-documents?limit=100").catch(() => ({ documents: [] })),
@@ -246,13 +260,16 @@ export default function Shell() {
       ]);
       const soon = packs.flatMap((pack) => pack.documents || []).filter((doc) => {
         if (!doc.expiry_date) return false;
-        return new Date(doc.expiry_date).getTime() - Date.now() < 30 * 86400000;
+        const badge = expiryBadgeInfo(doc.expiry_date);
+        return Boolean(badge.label) && (badge.tone === "bad" || badge.tone === "warn");
       });
       setAlerts(soon);
       setAlertNote(soon.length ? "" : "No documents expire in the next 30 days.");
     } catch (error) {
       setAlerts([]);
-      setAlertNote(error.message);
+      setAlertNote(error.message || "Could not load document alerts");
+    } finally {
+      setAlertsLoading(false);
     }
   };
 
@@ -261,9 +278,19 @@ export default function Shell() {
   }, [crew]);
 
   const openAlerts = async () => {
-    setPanel(panel === "alerts" ? "" : "alerts");
-    if (panel === "alerts") return;
+    const next = panel === "alerts" ? "" : "alerts";
+    setPanel(next);
+    if (next !== "alerts") return;
     await loadAlerts();
+  };
+
+  const outletContext = {
+    crew,
+    expiryAlerts: alerts,
+    expiryAlertsLoading: alertsLoading,
+    expiryAlertNote: alertNote,
+    openExpiryAlerts: openAlerts,
+    reloadExpiryAlerts: loadAlerts,
   };
 
   useEffect(() => {
@@ -416,29 +443,52 @@ export default function Shell() {
             {online ? "SYSTEM ONLINE" : "API OFFLINE"}
           </div>
 
-          {crew ? null : (
           <div className="pop-anchor">
-            <button className="icon-btn" type="button" aria-label="Notifications" onClick={openAlerts}>
+            <button
+              className={`icon-btn${alertTone ? ` alert-bell-${alertTone}` : ""}`}
+              type="button"
+              aria-label="Alerts"
+              onClick={openAlerts}
+            >
               <Icon name="bell" />
-              {alerts.length ? <span className="badge">{alerts.length}</span> : null}
+              {alerts.length ? <span className={`badge${alertTone ? ` ${alertTone}` : ""}`}>{alerts.length}</span> : null}
             </button>
             {panel === "alerts" ? (
-              <div className="popover">
-                <h4>Documents</h4>
-                {alertNote ? <p className="muted">{alertNote}</p> : null}
-                {alerts.map((doc) => {
-                  const badge = expiryBadgeInfo(doc.expiry_date);
-                  return (
-                    <p key={doc.id}>
-                      {doc.document_type} {doc.document_number || ""} · {formatDate(doc.expiry_date)}
-                      {badge.label ? ` · ${badge.label}` : ""}
-                    </p>
-                  );
-                })}
+              <div className="popover alerts-popover">
+                <h4>{crew ? "Expiry alerts" : "Documents"}</h4>
+                {alertsLoading ? <p className="muted">Loading alerts…</p> : null}
+                {!alertsLoading && alertNote ? <p className="muted">{alertNote}</p> : null}
+                {!alertsLoading
+                  ? alerts.map((doc) => {
+                      const daysLeft = typeof doc.days_left === "number" ? doc.days_left : null;
+                      const label = formatExpiryLabel(doc) || expiryBadgeInfo(doc.expiry_date).label;
+                      const source = String(doc.source || doc.ownerKind || "").toLowerCase();
+                      const urgency = String(doc.urgency || expiryUrgency(doc) || "").toLowerCase();
+                      const toneClass = expiryBadgeClass(daysLeft ?? doc);
+                      return (
+                        <div
+                          key={`${source || "doc"}-${doc.id || doc.document_number || doc.expiry_date}`}
+                          className="alert-doc-row"
+                        >
+                          <div className="alert-doc-main">
+                            <strong>{doc.document_type || "Document"}</strong>
+                            <small>
+                              {doc.document_number ? `${doc.document_number} · ` : ""}
+                              {formatDate(doc.expiry_date)}
+                            </small>
+                            {label ? <span className={`pill ${toneClass === "danger" ? "bad" : toneClass === "warn" ? "warn" : "mute"}`}>{label}</span> : null}
+                          </div>
+                          <div className="alert-doc-meta">
+                            {source ? <span className="source-badge">{source}</span> : null}
+                            {urgency ? <span className={`urgency-badge ${urgency}`}>{urgency}</span> : null}
+                          </div>
+                        </div>
+                      );
+                    })
+                  : null}
               </div>
             ) : null}
           </div>
-          )}
 
           <button
             className="icon-btn"
@@ -498,7 +548,7 @@ export default function Shell() {
         </header>
 
         <main className="content">
-          <Outlet />
+          <Outlet context={outletContext} />
         </main>
 
         <footer className="footer">

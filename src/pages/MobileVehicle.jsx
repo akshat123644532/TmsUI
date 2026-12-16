@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, openApiFile, pickList } from "../api";
 import { endpoints } from "../api/endpoints";
 import { Banner, StatusPill } from "../components/ui";
-import { formatDate } from "../lib";
+import { daysUntil, expiryBadgeClass, formatDate, shortExpiryLabel } from "../lib";
 import { useToast } from "../toast";
 
 export default function MobileVehicle() {
@@ -100,31 +100,40 @@ export default function MobileVehicle() {
               <p className="muted">No active vehicle documents.</p>
             ) : (
               <ul className="mobile-trip-list">
-                {documents.map((doc) => (
-                  <li key={doc.id || `${doc.document_type}-${doc.document_number}`}>
-                    <div className="mobile-trip-card">
-                      <div>
-                        <strong>{doc.document_type || "Document"}</strong>
-                        <small>
-                          {doc.document_number || "—"}
-                          {doc.expiry_date ? ` · Exp ${formatDate(doc.expiry_date)}` : ""}
-                        </small>
+                {documents.map((doc) => {
+                  const daysLeft = daysUntil(doc.expiry_date);
+                  const showExpiry = daysLeft != null && daysLeft <= 30;
+                  return (
+                    <li key={doc.id || `${doc.document_type}-${doc.document_number}`}>
+                      <div className="mobile-trip-card">
+                        <div>
+                          <strong>{doc.document_type || "Document"}</strong>
+                          <small>
+                            {doc.document_number || "—"}
+                            {doc.expiry_date ? ` · Exp ${formatDate(doc.expiry_date)}` : ""}
+                          </small>
+                        </div>
+                        <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
+                          {showExpiry ? (
+                            <span className={`expiry-short-badge ${expiryBadgeClass(daysLeft)}`}>
+                              {shortExpiryLabel(daysLeft)}
+                            </span>
+                          ) : null}
+                          <StatusPill value={doc.verification_status || doc.status || "—"} />
+                          {doc.document_url ? (
+                            <button
+                              type="button"
+                              className="btn btn-ghost table-action"
+                              onClick={() => openApiFile(doc.document_url).catch((err) => toast(err.message))}
+                            >
+                              Open
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
-                      <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
-                        <StatusPill value={doc.verification_status || doc.status || "—"} />
-                        {doc.document_url ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost table-action"
-                            onClick={() => openApiFile(doc.document_url).catch((err) => toast(err.message))}
-                          >
-                            Open
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

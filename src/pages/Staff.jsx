@@ -95,6 +95,8 @@ function PersonForm({ kind, onClose, onCreated }) {
     password: "",
     address: "",
     license_number: "",
+    license_issue_date: "",
+    license_expiry_date: "",
     status: "1",
   });
   const set = (key) => (event) => {
@@ -130,6 +132,8 @@ function PersonForm({ kind, onClose, onCreated }) {
     };
     if (kind === "driver" && form.license_number.trim()) {
       body.license_number = form.license_number.trim();
+      if (form.license_issue_date) body.license_issue_date = form.license_issue_date;
+      if (form.license_expiry_date) body.license_expiry_date = form.license_expiry_date;
     }
 
     try {
@@ -161,9 +165,22 @@ function PersonForm({ kind, onClose, onCreated }) {
         <input value={form.address} onChange={set("address")} />
       </Field>
       {kind === "driver" ? (
-        <Field label="License number" hint="Saved as driver_documents LICENSE">
-          <input value={form.license_number} onChange={set("license_number")} placeholder="DL-..." />
-        </Field>
+        <>
+          <Field label="License number" hint="Saved as driver_documents LICENSE">
+            <input value={form.license_number} onChange={set("license_number")} placeholder="DL-..." />
+          </Field>
+          <Field label="License issue date">
+            <input type="date" value={form.license_issue_date} onChange={set("license_issue_date")} />
+          </Field>
+          <Field label="License expiry date">
+            <input
+              type="date"
+              min={form.license_issue_date || undefined}
+              value={form.license_expiry_date}
+              onChange={set("license_expiry_date")}
+            />
+          </Field>
+        </>
       ) : null}
       <Field label="Status">
         <Select value={form.status} onChange={set("status")}>
