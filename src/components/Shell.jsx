@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api, DEMO_TOKEN, fetchAll, getToken, pingApi } from "../api";
+import { endpoints } from "../api/endpoints";
 import { useAuth } from "../auth";
 import {
   expiryBadgeInfo,
@@ -91,11 +92,29 @@ export default function Shell() {
   }, []);
 
   useEffect(() => {
-    setCompanyName(company?.name || user?.company_name || "Your company");
+    const fallback =
+      company?.name && !/^Company #\d+$/i.test(company.name)
+        ? company.name
+        : user?.company_name || company?.name || "Your company";
+    setCompanyName(fallback);
+
     let live = true;
     const activeId = company?.id || user?.company_id;
-    // Driver/Helper must not hit desk company/list APIs.
-    if (!activeId || demo || crew) return undefined;
+    // Driver/Helper: trust profile company_name (no desk /api/companies).
+    if (!activeId || demo || crew) {
+      if (
+        crew &&
+        activeId &&
+        user?.company_name &&
+        company?.name !== user.company_name
+      ) {
+        selectCompany(
+          { id: activeId, name: user.company_name },
+          { syncSession: false }
+        );
+      }
+      return undefined;
+    }
 
     loadCompanies()
       .then((rows) => {
@@ -233,12 +252,17 @@ export default function Shell() {
   }, [query, crew]);
 
   const loadAlerts = async () => {
-    if (crew) {
-      setAlerts([]);
-      setAlertNote("");
-      return;
-    }
     try {
+      if (crew) {
+        const data = await api(`${endpoints.mobileExpiringDocuments}?days=30`);
+        const soon = data.documents || [];
+        setAlerts(soon);
+        setAlertNote(
+          soon.length ? "" : "No documents expire in the next 30 days."
+        );
+        return;
+      }
+
       const packs = await Promise.all([
         api("/api/vehicle-documents?limit=100").catch(() => ({ documents: [] })),
         api("/api/driver-documents?limit=100").catch(() => ({ documents: [] })),
@@ -416,7 +440,6 @@ export default function Shell() {
             {online ? "SYSTEM ONLINE" : "API OFFLINE"}
           </div>
 
-          {crew ? null : (
           <div className="pop-anchor">
             <button className="icon-btn" type="button" aria-label="Notifications" onClick={openAlerts}>
               <Icon name="bell" />
@@ -424,13 +447,23 @@ export default function Shell() {
             </button>
             {panel === "alerts" ? (
               <div className="popover">
-                <h4>Documents</h4>
+                <h4>{crew ? "My document expiry" : "Documents"}</h4>
                 {alertNote ? <p className="muted">{alertNote}</p> : null}
                 {alerts.map((doc) => {
                   const badge = expiryBadgeInfo(doc.expiry_date);
+                  const source =
+                    doc.source === "vehicle"
+                      ? "Vehicle"
+                      : doc.source === "helper"
+                        ? "Helper"
+                        : doc.source === "driver"
+                          ? "Driver"
+                          : null;
                   return (
-                    <p key={doc.id}>
-                      {doc.document_type} {doc.document_number || ""} · {formatDate(doc.expiry_date)}
+                    <p key={`${doc.source || "doc"}-${doc.id}`}>
+                      {source ? `${source} · ` : ""}
+                      {doc.document_type} {doc.document_number || ""} ·{" "}
+                      {formatDate(doc.expiry_date)}
                       {badge.label ? ` · ${badge.label}` : ""}
                     </p>
                   );
@@ -438,7 +471,6 @@ export default function Shell() {
               </div>
             ) : null}
           </div>
-          )}
 
           <button
             className="icon-btn"

@@ -156,10 +156,13 @@ export async function openApiFile(url) {
     return;
   }
 
+  if (!getToken()) {
+    throw new Error("Please sign in again to open this file");
+  }
+
   const path = url.startsWith("http") ? new URL(url).pathname + new URL(url).search : url;
   const request = async () => {
-    const headers = {};
-    if (getToken()) headers.Authorization = `Bearer ${getToken()}`;
+    const headers = { Authorization: `Bearer ${getToken()}` };
     const activeCompany = getActiveCompany();
     if (activeCompany?.id) headers["X-Company-Id"] = String(activeCompany.id);
     try {

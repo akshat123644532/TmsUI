@@ -448,7 +448,22 @@ export function MobileTripDetail() {
                               {row.remarks ? ` · ${row.remarks}` : ""}
                             </small>
                           </div>
-                          <StatusPill value={row.status || "SUBMITTED"} />
+                          <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
+                            <StatusPill value={row.status || "SUBMITTED"} />
+                            {row.receipt_url || row.file_url ? (
+                              <button
+                                type="button"
+                                className="btn btn-ghost table-action"
+                                onClick={() =>
+                                  openApiFile(row.receipt_url || row.file_url).catch((err) =>
+                                    toast(err.message || "Could not open receipt")
+                                  )
+                                }
+                              >
+                                Open
+                              </button>
+                            ) : null}
+                          </div>
                         </div>
                       </li>
                     ))}

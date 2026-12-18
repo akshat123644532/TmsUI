@@ -222,9 +222,19 @@ export function AuthProvider({ children }) {
     } else if (nextUser.company_id) {
       // Profile may return active company from JWT claim.
       const existing = getActiveCompany();
+      const existingLabel = existing?.name;
+      const placeholder = `Company #${nextUser.company_id}`;
+      const preferExisting =
+        existingLabel &&
+        existing?.id === nextUser.company_id &&
+        !/^Company #\d+$/i.test(existingLabel);
       const saved = setActiveCompany({
         id: nextUser.company_id,
-        name: existing?.name || nextUser.company_name || `Company #${nextUser.company_id}`,
+        name:
+          nextUser.company_name ||
+          (preferExisting ? existingLabel : null) ||
+          existingLabel ||
+          placeholder,
       });
       setCompanyState(saved);
     }

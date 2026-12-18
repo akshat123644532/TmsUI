@@ -42,8 +42,11 @@ export const endpoints = {
   vehicleDocumentsFor: (vehicleId) => `/api/vehicle-documents/${vehicleId}`,
   driverDocuments: "/api/driver-documents",
   driverDocument: (driverId) => `/api/driver-documents/${driverId}`,
+  driverDocumentById: (id) => `/api/driver-documents/${id}`,
+  driverDocumentVerification: (id) => `/api/driver-documents/${id}/verification`,
   helperDocuments: "/api/helper-documents",
   helperDocument: (helperId) => `/api/helper-documents/${helperId}`,
+  helperDocumentVerification: (id) => `/api/helper-documents/${id}/verification`,
 
   bilties: "/api/bilties",
   bilty: (id) => `/api/bilties/${id}`,
@@ -67,6 +70,7 @@ export const endpoints = {
 
   // BRD §17 — Driver/Helper mobile
   mobileMe: "/api/mobile/me",
+  mobileExpiringDocuments: "/api/mobile/documents/expiring",
   mobileVehicle: "/api/mobile/vehicle",
   mobileVehicleDocuments: "/api/mobile/vehicle/documents",
   mobileTrips: "/api/mobile/trips",

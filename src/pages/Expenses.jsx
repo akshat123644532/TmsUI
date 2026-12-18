@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, fetchAll, pickList } from "../api";
+import { api, fetchAll, openApiFile, pickList } from "../api";
 import { endpoints } from "../api/endpoints";
 import { useAuth } from "../auth";
 import { Icon } from "../components/Icons";
@@ -661,7 +661,19 @@ export default function Expenses() {
                   key: "receipt",
                   label: "Receipt",
                   render: (row) => (row.receipt_url || row.file_url
-                    ? <a className="text-link" href={row.receipt_url || row.file_url} target="_blank" rel="noreferrer">Open</a>
+                    ? (
+                      <button
+                        type="button"
+                        className="btn btn-ghost table-action"
+                        onClick={() =>
+                          openApiFile(row.receipt_url || row.file_url).catch((err) =>
+                            toast(err.message || "Could not open receipt")
+                          )
+                        }
+                      >
+                        Open
+                      </button>
+                    )
                     : "—"),
                 },
                 {

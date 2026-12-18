@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, openApiFile, pickList } from "../api";
 import { endpoints } from "../api/endpoints";
 import { useAuth } from "../auth";
-import { Banner, Field, FormActions, FormLegend, StatusPill } from "../components/ui";
+import { Banner, ExpiryBadge, Field, FormActions, FormLegend, StatusPill } from "../components/ui";
 import { blankIssues, formatDate, hasIssues, roleLabel } from "../lib";
 import { useToast } from "../toast";
 
@@ -144,10 +144,8 @@ export default function MobileProfile() {
                 <div className="mobile-trip-card">
                   <div>
                     <strong>{doc.document_type || "Document"}</strong>
-                    <small>
-                      {doc.document_number || "—"}
-                      {doc.expiry_date ? ` · Exp ${formatDate(doc.expiry_date)}` : ""}
-                    </small>
+                    <small>{doc.document_number || "—"}</small>
+                    {doc.expiry_date ? <ExpiryBadge expiryDate={doc.expiry_date} /> : null}
                   </div>
                   <div style={{ display: "grid", gap: 6, justifyItems: "end" }}>
                     <StatusPill value={doc.verification_status || doc.status || "—"} />

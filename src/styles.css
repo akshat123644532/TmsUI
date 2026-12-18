@@ -2444,6 +2444,41 @@ td .pill {
   text-transform: uppercase;
 }
 
+.staff-form-section {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.staff-form-section h3 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+
+.staff-form-section .muted {
+  margin: 0;
+}
+
+.staff-doc-block {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card-2, rgba(255, 255, 255, 0.02));
+}
+
+.staff-doc-toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.staff-create-form {
+  max-height: min(78vh, 820px);
+  overflow: auto;
+  padding-right: 4px;
+}
+
 .bilty-print-toolbar {
   display: flex;
   justify-content: space-between;
