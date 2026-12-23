@@ -1922,6 +1922,7 @@ td .pill {
 .modal-head h3 { margin: 0; font-size: 18px; }
 .modal.light-modal {
   color: #242321;
+  color-scheme: light;
   background: #fff;
   border-color: #e7e5df;
   display: flex;
@@ -1980,8 +1981,18 @@ td .pill {
 .light-modal select,
 .light-modal textarea {
   color: #242321;
+  color-scheme: light;
   background: #fff;
   border-color: #d9d7d0;
+}
+.light-modal input[type="date"]::-webkit-calendar-picker-indicator,
+.light-modal input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+.light-modal input[type="month"]::-webkit-calendar-picker-indicator,
+.light-modal input[type="week"]::-webkit-calendar-picker-indicator,
+.light-modal input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 1;
+  filter: none;
 }
 .light-modal input:read-only { background: #f5f5f2; }
 .light-modal .btn-ghost {

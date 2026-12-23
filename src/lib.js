@@ -101,8 +101,8 @@ export function initials(name) {
 
 export function formatDate(value) {
   if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
+  const date = parseIsoDateOnly(value);
+  if (!date) return "—";
   return date.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
@@ -267,7 +267,7 @@ export function downloadCsv(filename, rows) {
 }
 
 export function today() {
-  return new Date().toISOString().slice(0, 10);
+  return toIsoDateOnly(new Date());
 }
 
 /** Fixed “Expires in” options for document upload forms. */
@@ -281,16 +281,44 @@ export const EXPIRES_IN_OPTIONS = [
 
 export const DEFAULT_EXPIRES_IN_DAYS = 30;
 
-/** Soft YYYY-MM-DD (or datetime prefix) → local Date at midnight; invalid → null. */
-export function parseIsoDateOnly(value) {
-  const raw = String(value || "").trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return null;
-  const [y, m, d] = raw.split("-").map(Number);
-  const date = new Date(y, m - 1, d);
-  if (Number.isNaN(date.getTime()) || date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) {
+function localCalendarDate(year, monthIndex, day) {
+  const date = new Date(year, monthIndex, day);
+  if (
+    Number.isNaN(date.getTime())
+    || date.getFullYear() !== year
+    || date.getMonth() !== monthIndex
+    || date.getDate() !== day
+  ) {
     return null;
   }
   return date;
+}
+
+function calendarDateFromInstant(value) {
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return localCalendarDate(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+}
+
+/** YYYY-MM-DD or datetime → local calendar Date at midnight; invalid → null. */
+export function parseIsoDateOnly(value) {
+  if (value instanceof Date) return calendarDateFromInstant(value);
+  const raw = String(value || "").trim();
+  if (!raw) return null;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split("-").map(Number);
+    return localCalendarDate(y, m - 1, d);
+  }
+
+  if (/^\d{4}-\d{2}-\d{2}[T\s]/.test(raw)) {
+    return calendarDateFromInstant(raw) || (() => {
+      const [y, m, d] = raw.slice(0, 10).split("-").map(Number);
+      return localCalendarDate(y, m - 1, d);
+    })();
+  }
+
+  return calendarDateFromInstant(raw);
 }
 
 /** Backend isoDate payload: exact YYYY-MM-DD, or null if empty/invalid. */
@@ -362,10 +390,13 @@ export function daysUntil(expiryDate) {
 function resolveDaysLeft(docOrDays) {
   if (typeof docOrDays === "number" && Number.isFinite(docOrDays)) return docOrDays;
   if (docOrDays && typeof docOrDays === "object") {
+    if (docOrDays.expiry_date) {
+      const computed = daysUntilExpiry(docOrDays.expiry_date);
+      if (computed != null) return computed;
+    }
     if (typeof docOrDays.days_left === "number" && Number.isFinite(docOrDays.days_left)) {
       return docOrDays.days_left;
     }
-    return daysUntilExpiry(docOrDays.expiry_date);
   }
   return null;
 }

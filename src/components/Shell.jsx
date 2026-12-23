@@ -254,11 +254,11 @@ export default function Shell() {
         return;
       }
       const packs = await Promise.all([
-        api("/api/vehicle-documents?limit=100").catch(() => ({ documents: [] })),
-        api("/api/driver-documents?limit=100").catch(() => ({ documents: [] })),
-        api("/api/helper-documents?limit=100").catch(() => ({ documents: [] })),
+        fetchAll("/api/vehicle-documents", "documents").catch(() => ({ rows: [] })),
+        fetchAll("/api/driver-documents", "documents").catch(() => ({ rows: [] })),
+        fetchAll("/api/helper-documents", "documents").catch(() => ({ rows: [] })),
       ]);
-      const soon = packs.flatMap((pack) => pack.documents || []).filter((doc) => {
+      const soon = packs.flatMap((pack) => pack.rows || []).filter((doc) => {
         if (!doc.expiry_date) return false;
         const badge = expiryBadgeInfo(doc.expiry_date);
         return Boolean(badge.label) && (badge.tone === "bad" || badge.tone === "warn");
@@ -460,11 +460,10 @@ export default function Shell() {
                 {!alertsLoading && alertNote ? <p className="muted">{alertNote}</p> : null}
                 {!alertsLoading
                   ? alerts.map((doc) => {
-                      const daysLeft = typeof doc.days_left === "number" ? doc.days_left : null;
                       const label = formatExpiryLabel(doc) || expiryBadgeInfo(doc.expiry_date).label;
                       const source = String(doc.source || doc.ownerKind || "").toLowerCase();
                       const urgency = String(doc.urgency || expiryUrgency(doc) || "").toLowerCase();
-                      const toneClass = expiryBadgeClass(daysLeft ?? doc);
+                      const toneClass = expiryBadgeClass(doc);
                       return (
                         <div
                           key={`${source || "doc"}-${doc.id || doc.document_number || doc.expiry_date}`}

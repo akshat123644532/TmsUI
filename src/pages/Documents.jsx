@@ -36,10 +36,17 @@ const PEOPLE_TYPES = ["LICENSE", "AADHAAR", "PAN", "OTHER"];
 
 async function loadOwnedDocs(people, path, label) {
   const groups = await Promise.all(
-    people.slice(0, 40).map(async (person) => {
+    people.map(async (person) => {
       try {
-        const data = await api(`${path}/${person.id}?limit=50`);
-        return pickList(data, "documents", "driverDocuments", "helperDocuments", "rows").map((doc) => ({
+        const rows = [];
+        for (let page = 1; page <= 10; page += 1) {
+          const data = await api(`${path}/${person.id}?page=${page}&limit=100`);
+          const chunk = pickList(data, "documents", "driverDocuments", "helperDocuments", "rows");
+          rows.push(...chunk);
+          const total = Number(data.pagination?.total ?? data.total ?? rows.length);
+          if (!chunk.length || rows.length >= total || chunk.length < 100) break;
+        }
+        return rows.map((doc) => ({
           ...doc,
           owner: person.name || person.registration_no,
           ownerKind: label,

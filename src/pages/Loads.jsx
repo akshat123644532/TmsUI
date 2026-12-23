@@ -29,6 +29,7 @@ import {
   statusList,
   usePaged,
   useResource,
+  today,
   useSearchFocus,
 } from "../lib";
 import { useToast } from "../toast";
@@ -97,7 +98,7 @@ function extractBilty(data, fallback = {}) {
 }
 
 function todayIso() {
-  return new Date().toISOString().slice(0, 10);
+  return today();
 }
 
 function emptyCharge(charge_type = "FREIGHT") {

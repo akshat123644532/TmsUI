@@ -87,30 +87,35 @@ export function AuthProvider({ children }) {
       getToken() &&
       getToken() !== DEMO_TOKEN
     ) {
-      const data = await api(endpoints.selectCompany, {
-        method: "POST",
-        body: {
-          company_id: Number(next.id),
-          refresh_token: getRefreshToken() || undefined,
-        },
-      });
+      try {
+        const data = await api(endpoints.selectCompany, {
+          method: "POST",
+          body: {
+            company_id: Number(next.id),
+            refresh_token: getRefreshToken() || undefined,
+          },
+        });
 
-      if (data?.token && data?.user) {
-        const nextUser = {
-          ...data.user,
-          user_type: normalizeRole(data.user.user_type) || data.user.user_type,
-          company_name: label.name,
-        };
-        setSession({ ...data, user: nextUser });
-        setUser(nextUser);
+        if (data?.token && data?.user) {
+          const nextUser = {
+            ...data.user,
+            user_type: normalizeRole(data.user.user_type) || data.user.user_type,
+            company_name: label.name,
+          };
+          setSession({ ...data, user: nextUser });
+          setUser(nextUser);
+        }
+
+        const saved = setActiveCompany({
+          id: data?.user?.company_id || label.id,
+          name: label.name,
+        });
+        setCompanyState(saved);
+        return saved;
+      } catch (error) {
+        // Some local APIs bind Super Admin with X-Company-Id and have no select-company route.
+        if (!/\b404\b/.test(String(error?.message || ""))) throw error;
       }
-
-      const saved = setActiveCompany({
-        id: data?.user?.company_id || label.id,
-        name: label.name,
-      });
-      setCompanyState(saved);
-      return saved;
     }
 
     const saved = setActiveCompany(label);
