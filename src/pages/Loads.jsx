@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, fetchAll, getActiveCompany } from "../api";
 import { endpoints } from "../api/endpoints";
@@ -798,7 +798,7 @@ function CancelBiltyForm({ bilty, onClose, onCancelled }) {
 }
 
 const SECTION_TITLES = {
-  header: "Header",
+  header: "Bilty details",
   party_route: "Party & Route",
   goods: "Goods",
   freight: "Freight / Charges",
@@ -807,6 +807,32 @@ const SECTION_TITLES = {
 };
 
 const DRIVER_HIDDEN_SECTIONS = new Set(["freight", "insurance_terms"]);
+const HEADER_BRANDING_FIELDS = new Set([
+  "address",
+  "biltydate",
+  "biltynumber",
+  "color",
+  "colorhex",
+  "colorname",
+  "company",
+  "companyaddress",
+  "companygstin",
+  "companyname",
+  "companypan",
+  "companyphone",
+  "copy",
+  "copytype",
+  "email",
+  "gstin",
+  "mobile",
+  "pan",
+  "phone",
+  "title",
+  "transporteraddress",
+  "transportergstin",
+  "transportername",
+  "transporterpan",
+]);
 
 function isEmptyField(value) {
   if (value === null || value === undefined) return true;
@@ -857,6 +883,20 @@ function prettyKey(key) {
   return prettyLabel(key);
 }
 
+function sectionValue(section, keys) {
+  for (const key of keys) {
+    if (!isEmptyField(section?.[key])) return section[key];
+  }
+  return "";
+}
+
+function normalizeCopyType(value) {
+  return String(value || "")
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_")
+    .replace(/_COPY$/, "");
+}
+
 function resolveVisibleSections(page) {
   const sections = page?.sections && typeof page.sections === "object" ? page.sections : {};
   const copyType = String(page?.copy_type || "").toUpperCase();
@@ -884,66 +924,70 @@ function freightChargeRows(block) {
   return [];
 }
 
-function BiltyPrintSection({ sectionKey, block, color }) {
+function BiltyPrintSection({ sectionKey, block, color, entries: suppliedEntries }) {
   const title = SECTION_TITLES[sectionKey] || prettyLabel(sectionKey);
-  const entries = sectionEntries(block, { hideEmpty: true });
+  const allEntries = suppliedEntries || sectionEntries(block, { hideEmpty: true });
+  const entries = sectionKey === "freight"
+    ? allEntries.filter(([key]) => String(key).toLowerCase() !== "total_amount")
+    : allEntries;
   const chargeRows = sectionKey === "freight" ? freightChargeRows(block) : [];
   const total = sectionKey === "freight" && block && typeof block === "object" && !Array.isArray(block)
     ? block.total_amount
     : null;
+  const entryRows = [];
+  for (let index = 0; index < entries.length; index += 2) {
+    entryRows.push(entries.slice(index, index + 2));
+  }
 
   if (!entries.length && !chargeRows.length && total == null) {
-    // Section key exists but has no usable fields — still show a light shell only for known note blocks.
     if (sectionKey === "delivery_note" && (typeof block === "string" || block == null)) {
       return (
-        <section className="bilty-print-section" style={{ borderTopColor: color }}>
-          <h2>{title}</h2>
-          <p className="bilty-print-note">{block ? String(block) : "—"}</p>
-        </section>
+        <Fragment>
+          <tr className="bilty-form-section-title" style={{ "--copy-color": color }}>
+            <th colSpan={4}>{title}</th>
+          </tr>
+          <tr><td colSpan={4}>{block ? String(block) : "—"}</td></tr>
+        </Fragment>
       );
     }
     return null;
   }
 
   return (
-    <section className="bilty-print-section" style={{ borderTopColor: color }}>
-      <h2 style={{ borderBottomColor: color }}>{title}</h2>
-      {chargeRows.length ? (
-        <table className="bilty-print-table">
-          <thead>
-            <tr>
-              <th>Charge</th>
-              <th>Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {chargeRows.map((row, index) => (
-              <tr key={index}>
-                <td>{prettyKey(row.charge_type || row.label || `Charge ${index + 1}`)}</td>
-                <td>{isEmptyField(row.amount ?? row.value) ? "—" : money(row.amount ?? row.value)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-      {entries.length ? (
-        <dl className="bilty-print-grid">
-          {entries.map(([entryKey, value]) => (
-            <div key={String(entryKey)}>
-              <dt>{prettyKey(entryKey)}</dt>
-              <dd>{isEmptyField(value) ? "—" : String(value)}</dd>
-            </div>
+    <Fragment>
+      <tr className="bilty-form-section-title" style={{ "--copy-color": color }}>
+        <th colSpan={4}>{title}</th>
+      </tr>
+      {chargeRows.map((row, index) => (
+        <tr key={`charge-${index}`}>
+          <th scope="row">Charge</th>
+          <td>{prettyKey(row.charge_type || row.label || `Charge ${index + 1}`)}</td>
+          <th scope="row">Amount</th>
+          <td>{isEmptyField(row.amount ?? row.value) ? "—" : money(row.amount ?? row.value)}</td>
+        </tr>
+      ))}
+      {entryRows.map((row, rowIndex) => (
+        <tr key={`entry-${rowIndex}`}>
+          {row.map(([entryKey, value]) => (
+            <Fragment key={String(entryKey)}>
+              <th scope="row">{prettyKey(entryKey)}</th>
+              <td>{isEmptyField(value) ? "—" : String(value)}</td>
+            </Fragment>
           ))}
-        </dl>
-      ) : null}
+          {row.length === 1 ? <td colSpan={2} aria-hidden="true" /> : null}
+        </tr>
+      ))}
       {total != null && total !== "" ? (
-        <p className="bilty-print-total">Total · {money(total)}</p>
+        <tr className="bilty-form-total">
+          <th colSpan={3}>Total freight</th>
+          <td>{money(total)}</td>
+        </tr>
       ) : null}
-    </section>
+    </Fragment>
   );
 }
 
-function BiltyPrintPage({ page }) {
+function BiltyPrintPage({ page, pageBreakAfter, companyName, companyLogo }) {
   const sections = page?.sections && typeof page.sections === "object" ? page.sections : {};
   const color = normalizeHex(page?.color_hex) || "#FFFFFF";
   const visible = resolveVisibleSections(page);
@@ -951,48 +995,75 @@ function BiltyPrintPage({ page }) {
   const header = sections.header && typeof sections.header === "object" ? sections.header : {};
   const biltyNo = header.bilty_number || page?.bilty_number || "Bilty";
   const biltyDate = header.bilty_date || page?.bilty_date;
+  const companyTitle = sectionValue(header, ["company_name", "transporter_name", "company"])
+    || page?.company_name
+    || companyName
+    || "—";
+  const companyAddress = sectionValue(header, ["company_address", "transporter_address", "address"]);
+  const companyGstin = sectionValue(header, ["company_gstin", "transporter_gstin", "gstin"]);
+  const companyPan = sectionValue(header, ["company_pan", "transporter_pan", "pan"]);
+  const companyContact = sectionValue(header, ["company_phone", "phone", "mobile", "contact_no"]);
+  const headerEntries = sectionEntries(header, { hideEmpty: true }).filter(([key]) => (
+    !HEADER_BRANDING_FIELDS.has(String(key).toLowerCase().replace(/[^a-z0-9]/g, ""))
+  ));
 
   return (
     <article
-      className={`bilty-print-sheet bilty-print-page${page?.page_break_after ? " break-after" : ""}${isDriver ? " is-driver" : ""}`}
+      className={`bilty-print-sheet bilty-print-page${pageBreakAfter ? " break-after" : ""}${isDriver ? " is-driver" : ""}`}
       data-copy-type={page?.copy_type || ""}
       style={{
         "--copy-color": color,
-        borderColor: color,
-        background: `linear-gradient(${color} 0%, ${color} 52px, #ffffff 168px)`,
+        borderColor: "#555",
       }}
     >
-      <div className="bilty-print-watermark" style={{ color }} aria-hidden="true">
-        {page?.title || prettyLabel(page?.copy_type)}
-      </div>
-
-      <div className="bilty-print-copy-banner" style={{ background: color, borderColor: color }}>
-        <strong className="bilty-print-copy-title">{page?.title || prettyLabel(page?.copy_type)}</strong>
-        <span className="bilty-print-copy-sub">
-          {page?.color_name || color}
-          {isDriver ? " · Limited fields" : ""}
-        </span>
-      </div>
-
-      <header className="bilty-print-banner" style={{ borderBottomColor: color }}>
-        <div>
-          <p className="bilty-print-kicker">Lorry receipt / bilty</p>
-          <h1>{biltyNo}</h1>
+      <header className="bilty-form-brand">
+        <div className="bilty-form-brand-main">
+          {companyLogo ? <img className="bilty-form-logo" src={companyLogo} alt={`${companyTitle} logo`} /> : null}
+          <div className="bilty-form-company">
+            <p className="bilty-print-kicker">GOODS CONSIGNMENT NOTE / LORRY RECEIPT</p>
+            <h1>{companyTitle}</h1>
+            {companyAddress ? <p>{String(companyAddress)}</p> : null}
+            {(companyGstin || companyPan || companyContact) ? (
+              <p className="bilty-form-contact">
+                {[
+                  companyGstin ? `GSTIN: ${companyGstin}` : "",
+                  companyPan ? `PAN: ${companyPan}` : "",
+                  companyContact ? `Contact: ${companyContact}` : "",
+                ].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
+          </div>
         </div>
-        <div className="bilty-print-meta">
-          {biltyDate ? <span>{formatDate(biltyDate)}</span> : null}
-          <span>{prettyLabel(page?.copy_type)}</span>
+        <div className="bilty-form-copy" style={{ borderColor: color }}>
+          <strong>{page?.title || prettyLabel(page?.copy_type)}</strong>
+          <span>{isDriver ? "Limited fields" : "Lorry receipt"}</span>
         </div>
       </header>
 
-      {visible.map((sectionKey) => (
-        <BiltyPrintSection
-          key={sectionKey}
-          sectionKey={sectionKey}
-          block={sections[sectionKey]}
-          color={color}
-        />
-      ))}
+      <table className="bilty-print-table bilty-form-meta">
+        <tbody>
+          <tr>
+            <th scope="row">Bilty No.</th>
+            <td>{biltyNo}</td>
+            <th scope="row">Date</th>
+            <td>{biltyDate ? formatDate(biltyDate) : "—"}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table className="bilty-print-table bilty-form-table">
+        <tbody>
+          {visible.map((sectionKey) => (
+            <BiltyPrintSection
+              key={sectionKey}
+              sectionKey={sectionKey}
+              block={sections[sectionKey]}
+              entries={sectionKey === "header" ? headerEntries : undefined}
+              color={color}
+            />
+          ))}
+        </tbody>
+      </table>
 
       <footer className="bilty-print-sign">
         <div><span>Consignor</span><em /></div>
@@ -1075,9 +1146,15 @@ function CopySettingsForm({ copies, onClose, onSaved }) {
 }
 
 function PrintScreen({ bilty, onClose }) {
+  const { company, user } = useAuth();
+  const companyName = company?.name || user?.company_name || getActiveCompany()?.name || "";
+  const companyId = company?.id || user?.company_id || getActiveCompany()?.id || "default";
+  const logoStorageKey = `tms_bilty_logo_${companyId}`;
   const biltyId = bilty?.id;
   const [copies, setCopies] = useState(DEFAULT_COPY_SETTINGS);
-  const [selected, setSelected] = useState(() => new Set(COPY_TYPES));
+  const [selected, setSelected] = useState(() => new Set([COPY_TYPES[0]]));
+  const [companyLogo, setCompanyLogo] = useState("");
+  const [logoError, setLogoError] = useState("");
   const [print, setPrint] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [loadingSettings, setLoadingSettings] = useState(true);
@@ -1092,36 +1169,75 @@ function PrintScreen({ bilty, onClose }) {
         if (!alive) return;
         const next = normalizeCopySettings(data);
         setCopies(next);
-        setSelected(new Set(next.map((row) => row.copy_type)));
+        setSelected(new Set(next[0] ? [next[0].copy_type] : []));
       })
       .catch(() => {
         if (!alive) return;
         setCopies(DEFAULT_COPY_SETTINGS);
-        setSelected(new Set(COPY_TYPES));
+        setSelected(new Set([DEFAULT_COPY_SETTINGS[0].copy_type]));
       })
       .finally(() => alive && setLoadingSettings(false));
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    try {
+      setCompanyLogo(localStorage.getItem(logoStorageKey) || "");
+      setLogoError("");
+    } catch (err) {
+      setLogoError(`Could not load saved logo: ${err.message}`);
+    }
+  }, [logoStorageKey]);
+
   const selectedList = copies
     .filter((row) => selected.has(row.copy_type))
     .map((row) => row.copy_type);
 
-  const allSelected = copies.length > 0 && selectedList.length === copies.length;
-
   const toggleCopy = (copyType) => {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(copyType)) next.delete(copyType);
-      else next.add(copyType);
-      return next;
-    });
+    setSelected(new Set([copyType]));
     setPrint(null);
+    setError("");
   };
 
-  const toggleAll = () => {
-    setSelected(allSelected ? new Set() : new Set(copies.map((row) => row.copy_type)));
-    setPrint(null);
+  const uploadCompanyLogo = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setLogoError("Choose an image file for the company logo.");
+      return;
+    }
+    if (file.size > 1024 * 1024) {
+      setLogoError("Logo image must be 1 MB or smaller.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        setLogoError("Could not read this logo image.");
+        return;
+      }
+      try {
+        localStorage.setItem(logoStorageKey, reader.result);
+        setCompanyLogo(reader.result);
+        setLogoError("");
+      } catch (err) {
+        setLogoError(`Could not save logo: ${err.message}`);
+      }
+    };
+    reader.onerror = () => setLogoError("Could not read this logo image.");
+    reader.readAsDataURL(file);
+  };
+
+  const removeCompanyLogo = () => {
+    try {
+      localStorage.removeItem(logoStorageKey);
+      setCompanyLogo("");
+      setLogoError("");
+    } catch (err) {
+      setLogoError(`Could not remove logo: ${err.message}`);
+    }
   };
 
   const loadPreview = async () => {
@@ -1136,25 +1252,48 @@ function PrintScreen({ bilty, onClose }) {
     setLoadingPreview(true);
     setError("");
     try {
-      const data = await api(endpoints.biltyPrint(biltyId), {
-        method: "POST",
-        body: { copies: selectedList },
-      });
-      const nextPrint = data.print || data;
+      let data;
+      try {
+        data = await api(endpoints.biltyPrint(biltyId), {
+          method: "POST",
+          body: { copies: selectedList },
+        });
+      } catch (postError) {
+        const query = selectedList.join(",");
+        try {
+          data = await api(`${endpoints.biltyPrint(biltyId)}?copies=${encodeURIComponent(query)}`);
+        } catch {
+          throw postError;
+        }
+      }
+
+      const result = data.print || data;
+      const pages = Array.isArray(result.pages) ? result.pages : [];
+      const selectedType = normalizeCopyType(selectedList[0]);
+      let selectedPages = pages.filter((page) => normalizeCopyType(
+        page.copy_type
+          || page.copyType
+          || page.copy_name
+          || page.copyName
+          || page.copy?.copy_type
+          || page.title
+      ) === selectedType);
+      if (!selectedPages.length && pages.length === 1 && !pages[0].copy_type) {
+        selectedPages = pages;
+      }
+      if (!selectedPages.length) {
+        throw new Error(`No print page was returned for ${prettyLabel(selectedList[0])} copy.`);
+      }
+      const nextPrint = { ...result, pages: selectedPages, page_count: selectedPages.length };
       setPrint(nextPrint);
+      if (selectedPages.length > 1) {
+        setError(`Selected copy has ${selectedPages.length} pages. Only 1 page can be printed.`);
+      }
       return nextPrint;
     } catch (err) {
-      // Fallback to GET ?copies= for backends that only expose query print.
-      try {
-        const query = selectedList.length === copies.length ? "ALL" : selectedList.join(",");
-        const data = await api(`${endpoints.biltyPrint(biltyId)}?copies=${encodeURIComponent(query)}`);
-        const nextPrint = data.print || data;
-        setPrint(nextPrint);
-        return nextPrint;
-      } catch {
-        setError(err.message);
-        return null;
-      }
+      setPrint(null);
+      setError(err.message);
+      return null;
     } finally {
       setLoadingPreview(false);
     }
@@ -1163,6 +1302,10 @@ function PrintScreen({ bilty, onClose }) {
   const handlePrint = async () => {
     const ready = print?.pages?.length ? print : await loadPreview();
     if (!ready?.pages?.length) return;
+    if (ready.pages.length > 1) {
+      setError(`This copy needs ${ready.pages.length} pages. Printing is limited to 1 page.`);
+      return;
+    }
     window.setTimeout(() => window.print(), 50);
   };
 
@@ -1174,11 +1317,11 @@ function PrintScreen({ bilty, onClose }) {
       <div className="bilty-print-toolbar no-print">
         <div>
           <strong>Print · {title}</strong>
-          <p className="muted">One saved bilty · choose coloured copies · browser print</p>
+          <p className="muted">One saved bilty · choose one copy · maximum 1 page</p>
         </div>
         <div className="page-actions">
           <button type="button" className="btn btn-ghost" onClick={() => setSettingsOpen(true)}>
-            Copy colours
+            Print settings
           </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
           <button
@@ -1201,16 +1344,16 @@ function PrintScreen({ bilty, onClose }) {
       </div>
 
       <div className="bilty-copy-picker no-print">
-        <label className="bilty-copy-check all">
-          <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={loadingSettings} />
-          <span>Select All</span>
-        </label>
         {copies.map((row) => {
           const limited = String(row.copy_type).toUpperCase() === "DRIVER";
           return (
-            <label className={`bilty-copy-check${limited ? " limited" : ""}`} key={row.copy_type}>
+            <label
+              className={`bilty-copy-check${limited ? " limited" : ""}${selected.has(row.copy_type) ? " is-selected" : ""}`}
+              key={row.copy_type}
+            >
               <input
-                type="checkbox"
+                type="radio"
+                name="bilty-copy"
                 checked={selected.has(row.copy_type)}
                 onChange={() => toggleCopy(row.copy_type)}
                 disabled={loadingSettings}
@@ -1235,18 +1378,21 @@ function PrintScreen({ bilty, onClose }) {
       {pages.length ? (
         <div className="bilty-print-pages">
           <p className="muted no-print">
-            {print.page_count || pages.length} page(s) · layouts follow each copy&apos;s visible sections
+            {pages.length} page(s) · one selected copy
           </p>
           {pages.map((page, index) => (
             <BiltyPrintPage
               key={`${page.copy_type || "copy"}-${page.page || index}`}
               page={page}
+              pageBreakAfter={index < pages.length - 1 && page?.page_break_after}
+              companyName={companyName}
+              companyLogo={companyLogo}
             />
           ))}
         </div>
       ) : (
         <p className="muted no-print pad">
-          Select one or more copies, then Preview or Print. Same bilty id — no extra records.
+          Select one copy, then Preview or Print. Same bilty id — no extra records.
         </p>
       )}
 
@@ -1254,20 +1400,45 @@ function PrintScreen({ bilty, onClose }) {
         <div className="bilty-copy-settings-panel no-print">
           <div className="panel-section-head">
             <div>
-              <h3>Copy colours</h3>
-              <p className="muted">Saved once for the company · used on every bilty print</p>
+              <h3>Print settings</h3>
+              <p className="muted">Add a company logo and set copy colours.</p>
             </div>
             <button type="button" className="btn btn-ghost" onClick={() => setSettingsOpen(false)}>Hide</button>
           </div>
+          <section className="bilty-logo-settings">
+            <div>
+              <strong>Company logo</strong>
+              <p className="muted">PNG, JPG or WebP · max 1 MB · saved in this browser for this company</p>
+            </div>
+            {companyLogo ? (
+              <img className="bilty-logo-preview" src={companyLogo} alt={`${companyName || "Company"} logo preview`} />
+            ) : (
+              <span className="muted">No logo uploaded</span>
+            )}
+            <label className="btn btn-ghost bilty-logo-upload">
+              {companyLogo ? "Replace logo" : "Upload logo"}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={uploadCompanyLogo}
+              />
+            </label>
+            {companyLogo ? (
+              <button type="button" className="btn btn-ghost" onClick={removeCompanyLogo}>Remove logo</button>
+            ) : null}
+            {logoError ? <p className="form-error">{logoError}</p> : null}
+          </section>
           <CopySettingsForm
             copies={copies}
             onClose={() => setSettingsOpen(false)}
             onSaved={(next) => {
               setCopies(next);
               setSelected((current) => {
-                const allowed = new Set(next.map((row) => row.copy_type));
-                const kept = [...current].filter((type) => allowed.has(type));
-                return new Set(kept.length ? kept : next.map((row) => row.copy_type));
+                const currentType = [...current][0];
+                const copyType = next.some((row) => row.copy_type === currentType)
+                  ? currentType
+                  : next[0]?.copy_type;
+                return new Set(copyType ? [copyType] : []);
               });
               setPrint(null);
               setSettingsOpen(false);
@@ -1436,7 +1607,7 @@ export default function Loads() {
 
   return (
     <section>
-      <PageHeader title="Bilty" subtitle="Reserve numbers → open reserved LR → confirm → print 4 coloured copies.">
+      <PageHeader title="Bilty" subtitle="Reserve numbers → open reserved LR → confirm → print selected copy.">
         <button className="btn btn-ghost" type="button" onClick={() => setOpen(true)}>
           New bilty
         </button>

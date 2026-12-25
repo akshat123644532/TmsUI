@@ -2498,9 +2498,10 @@ td .pill {
 .bilty-copy-picker {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: stretch;
+  gap: 0;
   margin-bottom: 14px;
-  padding: 12px;
+  padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--card-2, rgba(255, 255, 255, 0.02));
@@ -2510,23 +2511,21 @@ td .pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex: 1 1 170px;
   padding: 8px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--input, transparent);
+  border-right: 1px solid var(--line);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
 }
 
-.bilty-copy-check.all {
-  background: rgba(240, 180, 41, 0.1);
-  border-color: rgba(240, 180, 41, 0.28);
-}
+.bilty-copy-check:last-child { border-right: 0; }
+.bilty-copy-check:hover { background: var(--row-hover, rgba(255, 255, 255, 0.04)); }
+.bilty-copy-check.is-selected { background: rgba(240, 180, 41, 0.1); }
 
 .bilty-copy-check input {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   accent-color: var(--gold);
 }
 
@@ -2538,13 +2537,14 @@ td .pill {
 
 .bilty-copy-check small {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
+  margin-top: 2px;
 }
 
 .bilty-copy-dot {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   border: 1px solid rgba(0, 0, 0, 0.18);
   flex: 0 0 auto;
@@ -2556,7 +2556,7 @@ td .pill {
   padding: 1px 6px;
   border-radius: 999px;
   font-style: normal;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
   color: #8a5a00;
@@ -2575,7 +2575,7 @@ td .pill {
 }
 
 .bilty-copy-check.limited {
-  border-color: rgba(240, 180, 41, 0.35);
+  background-image: linear-gradient(180deg, rgba(240, 180, 41, 0.06), transparent);
 }
 
 .bilty-copy-settings-panel {
@@ -2585,6 +2585,31 @@ td .pill {
   border-radius: 16px;
   background: var(--card-2, rgba(255, 255, 255, 0.02));
 }
+
+.bilty-logo-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 12px 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bilty-logo-settings > div:first-child { flex: 1 1 240px; }
+.bilty-logo-settings p { margin: 4px 0 0; }
+.bilty-logo-preview {
+  max-width: 160px;
+  max-height: 64px;
+  object-fit: contain;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.bilty-logo-upload { position: relative; }
+.bilty-logo-upload input { display: none; }
 
 .bilty-copy-settings {
   display: flex;
@@ -2627,72 +2652,35 @@ td .pill {
   position: relative;
   overflow: hidden;
   background: #fff;
-  color: #1a1a1a;
-  border-radius: 12px;
-  padding: 18px;
-  border: 2px solid #d7d7d7;
+  color: #111;
+  border-radius: 4px;
+  padding: 14px;
+  border: 1px solid #555;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
-.bilty-print-watermark {
-  position: absolute;
-  right: -4%;
-  bottom: 8%;
-  font-size: clamp(42px, 8vw, 84px);
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  text-transform: uppercase;
-  opacity: 0.07;
-  transform: rotate(-18deg);
-  pointer-events: none;
-  white-space: nowrap;
-  z-index: 0;
-}
-
-.bilty-print-sheet > *:not(.bilty-print-watermark) {
-  position: relative;
-  z-index: 1;
-}
-
-.bilty-print-copy-banner {
+.bilty-form-brand {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: -18px -18px 14px;
-  padding: 16px 18px;
-  border-bottom: 3px solid #222;
-  border-radius: 10px 10px 0 0;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #555;
+  padding-bottom: 7px;
+  margin-bottom: 6px;
 }
 
-.bilty-print-note {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
-  white-space: pre-wrap;
+.bilty-form-brand-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
 
-.bilty-print-sheet.is-driver .bilty-print-section h2 {
-  font-size: 12px;
-}
-
-.bilty-print-copy-title {
-  font-size: clamp(28px, 4vw, 40px);
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  text-transform: uppercase;
-  color: #111;
-  font-weight: 800;
-}
-
-.bilty-print-copy-sub {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #333;
-  opacity: 0.8;
+.bilty-form-logo {
+  flex: 0 0 auto;
+  max-width: 96px;
+  max-height: 56px;
+  object-fit: contain;
 }
 
 .bilty-print-page.break-after {
@@ -2700,113 +2688,128 @@ td .pill {
   page-break-after: always;
 }
 
-.bilty-print-banner {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
-  border-bottom: 2px solid #222;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
-}
-
 .bilty-print-kicker {
+  margin: 0 0 2px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #555;
+}
+
+.bilty-form-company h1 {
   margin: 0;
+  font-size: 20px;
+  line-height: 1.15;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 11px;
-  color: #666;
 }
 
-.bilty-print-banner h1 {
-  margin: 4px 0 0;
-  font-size: 26px;
-  color: #111;
+.bilty-form-company > p:not(.bilty-print-kicker) {
+  margin: 2px 0 0;
+  font-size: 9px;
 }
 
-.bilty-print-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  font-size: 13px;
-}
-
-.bilty-print-section {
-  border: 1px solid #ddd;
-  border-radius: 8px;
-  padding: 12px;
-  margin-bottom: 10px;
-}
-
-.bilty-print-section h2 {
-  margin: 0 0 10px;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+.bilty-form-contact {
   color: #444;
 }
 
-.bilty-print-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px 16px;
-  margin: 0;
-}
-
-.bilty-print-grid dt {
-  margin: 0;
-  font-size: 11px;
+.bilty-form-copy {
+  flex: 0 0 auto;
+  border: 1px solid;
+  padding: 5px 8px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #777;
+  text-align: center;
+  font-size: 10px;
 }
 
-.bilty-print-grid dd {
-  margin: 2px 0 0;
-  font-size: 13px;
-  font-weight: 600;
+.bilty-form-copy strong,
+.bilty-form-copy span {
+  display: block;
 }
+
+.bilty-form-copy span { margin-top: 2px; font-size: 8px; }
 
 .bilty-print-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 10px;
+  table-layout: fixed;
 }
 
 .bilty-print-table th,
 .bilty-print-table td {
-  border: 1px solid #ddd;
-  padding: 6px 8px;
+  border: 1px solid #777;
+  padding: 4px 6px;
   text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
 }
 
-.bilty-print-total {
-  margin: 10px 0 0;
-  text-align: right;
+.bilty-form-meta {
+  margin-bottom: 5px;
+}
+
+.bilty-form-meta th,
+.bilty-form-table th {
+  background: #f2f2f2;
   font-weight: 700;
+}
+
+.bilty-form-meta th { width: 14%; }
+.bilty-form-meta td { width: 36%; font-weight: 700; }
+.bilty-form-table th { width: 17%; }
+.bilty-form-table td { width: 33%; }
+
+.bilty-form-table th,
+.bilty-form-table td {
+  border: 0;
+  border-bottom: 1px solid #aaa;
+  background: transparent;
+}
+
+.bilty-form-table tr > :nth-child(3) {
+  border-left: 1px solid #aaa;
+}
+
+.bilty-form-section-title th {
+  border: 0;
+  border-top: 2px solid var(--copy-color, #555);
+  border-bottom: 1px solid #777;
+  background: #e9e9e9;
+  padding: 4px 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.bilty-form-total th,
+.bilty-form-total td {
+  font-weight: 800;
+}
+
+.bilty-form-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
 }
 
 .bilty-print-sign {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-top: 18px;
+  gap: 12px;
+  margin-top: 12px;
 }
 
 .bilty-print-sign div {
-  min-height: 72px;
+  min-height: 48px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   border-top: 1px solid #bbb;
-  padding-top: 8px;
-  font-size: 12px;
+  padding-top: 5px;
+  font-size: 10px;
 }
 
 .bilty-print-sign em {
   display: block;
-  height: 36px;
+  height: 24px;
 }
 
 .field textarea {
@@ -3287,15 +3290,12 @@ td .pill {
   .bilty-copy-settings-row {
     grid-template-columns: 28px 1fr;
   }
-  .bilty-print-grid,
   .bilty-print-sign {
     grid-template-columns: 1fr;
   }
-  .bilty-print-banner {
+  .bilty-form-brand {
     flex-direction: column;
-  }
-  .bilty-print-meta {
-    align-items: flex-start;
+    align-items: stretch;
   }
 }
 
@@ -3351,15 +3351,36 @@ td .pill {
   .bilty-print-sheet {
     box-shadow: none;
     border-radius: 0;
-    padding: 12mm;
+    overflow: visible;
+    padding: 5mm;
     margin: 0;
   }
-  .bilty-print-copy-banner {
-    margin: -12mm -12mm 8mm;
-    border-radius: 0;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
+  .bilty-form-brand { gap: 8px; padding-bottom: 4px; margin-bottom: 4px; }
+  .bilty-form-company h1 { font-size: 16px; }
+  .bilty-form-company > p:not(.bilty-print-kicker) { font-size: 8px; }
+  .bilty-form-copy { padding: 3px 6px; font-size: 8px; }
+  .bilty-print-table { font-size: 10px; }
+  .bilty-print-table th,
+  .bilty-print-table td {
+    padding: 2px 4px;
+    line-height: 1.15;
   }
+  .bilty-form-meta { margin-bottom: 3px; }
+  .bilty-form-section-title th { padding: 3px 4px; }
+  .bilty-form-table tr,
+  .bilty-print-sign {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .bilty-print-sign {
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .bilty-print-sign div {
+    min-height: 32px;
+    padding-top: 3px;
+  }
+  .bilty-print-sign em { height: 16px; }
   .bilty-print-page.break-after {
     break-after: page;
     page-break-after: always;
