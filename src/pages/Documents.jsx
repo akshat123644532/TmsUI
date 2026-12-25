@@ -149,37 +149,11 @@ function DocumentForm({ kind, owners, onClose, onCreated }) {
         </span>
         <div>
           <strong>Upload {kind} document</strong>
-          <p>Pick owner and type, then drop the file below.</p>
+          <p>Choose a file, then add owner and document details.</p>
         </div>
       </div>
 
       <FormLegend />
-
-      <div className="form-grid">
-        <Field label={kind === "vehicle" ? "Vehicle" : kind === "driver" ? "Driver" : "Helper"} required error={issues.owner_id}>
-          <Select value={form.owner_id} onChange={set("owner_id")}>
-            <option value="">Select</option>
-            {owners.map((owner) => (
-              <option key={owner.id} value={owner.id}>
-                {owner.registration_no || owner.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="Document number" required error={issues.document_number}>
-          <input value={form.document_number} onChange={set("document_number")} placeholder="Number / ID" />
-        </Field>
-        <Field label="Issue date" required error={issues.issue_date}>
-          <input type="date" value={form.issue_date} onChange={set("issue_date")} />
-        </Field>
-        <ExpiresInFields
-          issueDate={form.issue_date}
-          expiresInDays={form.expires_in_days}
-          expiryDate={form.expiry_date}
-          onExpiresInChange={setExpiresIn}
-          error={issues.expiry_date}
-        />
-      </div>
 
       <div className={`field${issues.document_type ? " invalid" : ""}`}>
         <span className="field-label">Document type <span className="req">*</span></span>
@@ -238,6 +212,32 @@ function DocumentForm({ kind, owners, onClose, onCreated }) {
           )}
         </label>
         {issues.file ? <small className="field-error">{issues.file}</small> : null}
+      </div>
+
+      <div className="form-grid">
+        <Field label={kind === "vehicle" ? "Vehicle" : kind === "driver" ? "Driver" : "Helper"} required error={issues.owner_id}>
+          <Select value={form.owner_id} onChange={set("owner_id")}>
+            <option value="">Select</option>
+            {owners.map((owner) => (
+              <option key={owner.id} value={owner.id}>
+                {owner.registration_no || owner.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Document number" required error={issues.document_number}>
+          <input value={form.document_number} onChange={set("document_number")} placeholder="Number / ID" />
+        </Field>
+        <Field label="Issue date" required error={issues.issue_date}>
+          <input type="date" value={form.issue_date} onChange={set("issue_date")} />
+        </Field>
+        <ExpiresInFields
+          issueDate={form.issue_date}
+          expiresInDays={form.expires_in_days}
+          expiryDate={form.expiry_date}
+          onExpiresInChange={setExpiresIn}
+          error={issues.expiry_date}
+        />
       </div>
 
       {error ? <p className="form-error">{error}</p> : null}
